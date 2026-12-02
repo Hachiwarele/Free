@@ -296,6 +296,7 @@ export function createWordRound({ panel, round, uid, paths, subscribe, read, wri
         const rules = el('div', '', 'word-instructions');
         for (const line of instructions[round.wordMode]) rules.append(el('p', line));
         body.append(rules, el('p', '', 'word-ready muted'));
+        if (host()) body.append(el('p', '入力欄が表示されない人は、招待リンクから部屋を開き直してください。', 'muted'));
         if (slot === undefined) body.append(el('p', 'この試合は観戦中です。'));
         else if (!data.ready?.[slot]) body.append(makeForm(true));
       } else if (state.stage === 'play') {
@@ -341,7 +342,12 @@ export function createWordRound({ panel, round, uid, paths, subscribe, read, wri
       head.append(el('span', '', 'word-own muted'));
     }
     const ready = panel.querySelector('.word-ready');
-    if (ready) ready.textContent = `設定済み ${Object.values(data.ready ?? {}).filter(Boolean).length} / ${Object.keys(state.seats).length} 人`;
+    if (ready) {
+      const slots = Object.keys(state.seats);
+      const waiting = slots.filter(seat => !data.ready?.[seat]);
+      const names = waiting.map(name).filter(Boolean).join('、');
+      ready.textContent = `設定済み ${slots.length - waiting.length} / ${slots.length} 人${names ? `（入力待ち：${names}）` : ''}`;
+    }
     const own = panel.querySelector('.word-own');
     if (own) own.textContent = ownNg ? `自分のNG「${ownNg}」` : '';
     tick();

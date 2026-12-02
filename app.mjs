@@ -1,9 +1,10 @@
 import config from './firebase-config.mjs';
 import { games, hands, meterSeriesScores, preparedHint, preparedHintCount, roundPoints, scoreRound } from './games.mjs?v=ng-shiritori';
 import { avatarProfile, cast, createTable } from './table.mjs?v=ng-shiritori';
-import { createWordRound, newWordGame, secretPath, wordModes, wordPath } from './shiritori.mjs?v=ng-shiritori';
+import { createWordRound, newWordGame, secretPath, wordModes, wordPath } from './shiritori.mjs?v=word-lobby-2';
 
 const $ = id => document.getElementById(id);
+const pageBuild = 'word-lobby-2';
 const codePattern = /^[0-9a-f]{22}$/;
 const shortCodePattern = /^[0-9]{4}$/;
 const codeDuration = 10 * 60 * 1000;
@@ -23,6 +24,7 @@ let issuingCode = false;
 let online = false, roundStamps = {}, stampPending, nextStampAt = 0, stampTimer, stampFeedKey;
 let table;
 let wordRound;
+let resumeChecked = false;
 let avatar = 'cat';
 try {
   avatar = avatarProfile(localStorage.getItem('party-avatar'))[1];
@@ -36,6 +38,31 @@ function element(tag, text = '', className = '') {
   node.className = className;
   return node;
 }
+
+function mountWordUi() {
+  // GitHub Pages can serve a cached document with a newer app module.
+  let panel = $('word-panel');
+  if (!panel) {
+    panel = element('section', '', 'panel round');
+    panel.id = 'word-panel';
+    panel.setAttribute('aria-label', 'NGしりとり');
+    panel.hidden = true;
+    $('stamp-tools').before(panel);
+  }
+  const stage = $('game-table');
+  for (const className of ['table-word', 'table-word-rule', 'table-word-points']) {
+    if (stage.querySelector('.' + className)) continue;
+    const overlay = element('div', '', className);
+    overlay.hidden = true;
+    stage.append(overlay);
+  }
+  const stylesheet = document.querySelector('link[rel="stylesheet"][href^="./style.css"]');
+  const href = `./style.css?v=${pageBuild}`;
+  if (stylesheet && stylesheet.getAttribute('href') !== href) stylesheet.setAttribute('href', href);
+  return panel;
+}
+
+const wordPanel = mountWordUi();
 
 function button(label, action, primary = false) {
   const node = element('button', label, primary ? 'primary' : '');
@@ -129,6 +156,7 @@ const invitation = () => {
   const url = new URL(location.href);
   url.search = '';
   url.searchParams.set('room', roomId);
+  url.searchParams.set('v', pageBuild);
   url.hash = '';
   return url.href;
 };
@@ -174,6 +202,10 @@ async function enter(create) {
     }
   }
 
+  openRoom(id);
+}
+
+function openRoom(id) {
   roomId = id;
   $('room').hidden = false;
   $('home').hidden = true;
@@ -195,6 +227,20 @@ async function enter(create) {
       render();
     })
   ];
+}
+
+async function resumeInvitation() {
+  if (resumeChecked || !codePattern.test(inviteCode)) return;
+  resumeChecked = true;
+  try {
+    const seats = await read(`partySeats/${inviteCode}`);
+    const member = Object.values(seats ?? {}).find(player => player?.uid === uid);
+    if (!member || roomId || busy || !online) return;
+    $('nickname').value = member.name;
+    openRoom(inviteCode);
+  } catch {
+    // New invitees and closed rooms still use the regular join form.
+  }
 }
 
 async function resolveInvite(input) {
@@ -282,6 +328,28 @@ function watchScoped(path, onSnapshot) {
   });
 }
 
+function watchWordState(path, onSnapshot, key) {
+  let stop, timer, attempts = 0;
+  function listen() {
+    stop = api.onValue(ref(path), snapshot => {
+      attempts = 0;
+      onSnapshot(snapshot);
+    }, error => {
+      if (watchedRound !== key || !roomId) return;
+      if (denied(error) && attempts < 3) {
+        timer = setTimeout(listen, 300 * ++attempts);
+        return;
+      }
+      const retry = element('a', 'この部屋を開き直す');
+      retry.href = invitation();
+      wordPanel.replaceChildren(element('p', 'NGしりとりの画面を読み込めませんでした。'), retry);
+      reconnectedError(error);
+    });
+  }
+  listen();
+  return () => { clearTimeout(timer); stop?.(); };
+}
+
 function watchRound(round) {
   const key = round ? `${round.id}/${meta.phase}` : undefined;
   if (watchedRound === key) return;
@@ -296,7 +364,7 @@ function watchRound(round) {
   votes = undefined;
   wordRound?.close();
   wordRound = undefined;
-  $('word-panel').hidden = round?.game !== 'shiritori';
+  wordPanel.hidden = round?.game !== 'shiritori';
   if (!round) return;
   const id = roomId;
   unsubscribeRound.push(watchScoped(signalPath(round), snapshot => {
@@ -309,9 +377,9 @@ function watchRound(round) {
   }));
   if (round.game === 'shiritori' && Object.hasOwn(round.roster, uid)) {
     wordRound = createWordRound({
-      panel: $('word-panel'), round, uid,
+      panel: wordPanel, round, uid,
       paths: { game: wordPath(id, round), secrets: secretPath(id, round) },
-      subscribe: watchScoped, read, write,
+      subscribe: (path, listener) => watchWordState(path, listener, key), read, write,
       update: changes => api.update(ref('/'), changes),
       transact: (path, change) => api.runTransaction(ref(path), change, { applyLocally: false }),
       now: serverNow, host, denied,
@@ -581,7 +649,7 @@ function render() {
   if (meta.round && meta.round.game !== 'shiritori') renderRound(body, meta.round);
   else if (meta.round?.game === 'shiritori') {
     if (!wordRound && !Object.hasOwn(meta.round.roster, uid)) {
-      $('word-panel').textContent = 'この試合は観戦中です。';
+      wordPanel.textContent = 'この試合は観戦中です。';
     }
   }
   else if (host()) {
@@ -683,7 +751,7 @@ function renderTable(players) {
     perfect: result?.target ? result.winners.map(id => round.roster[id]) : [],
     perfectIds: result?.target ? result.winners : [],
     reveal: result || word?.stage === 'result' ? round.id : undefined,
-    note: round?.prompt ?? (round ? games[round.game].title : ''),
+    note: round?.prompt ?? games[round?.game]?.title ?? '',
     word
   });
 }
@@ -695,7 +763,7 @@ function showHome() {
   unsubscribeRound = [];
   wordRound?.close();
   wordRound = undefined;
-  $('word-panel').hidden = true;
+  wordPanel.hidden = true;
   roomId = meta = watchedRound = undefined;
   members = {};
   signals = {};
@@ -812,6 +880,7 @@ async function connect() {
       $('create').disabled = $('join').disabled = !online;
       $('connection').textContent = online ? 'オンライン' : '再接続中';
       renderStamps();
+      if (online) void resumeInvitation();
     });
   } catch (error) {
     console.error(error);
