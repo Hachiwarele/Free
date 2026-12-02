@@ -1,3 +1,5 @@
+import { decorateWord } from './shiritori.mjs?v=ng-shiritori';
+
 export const cast = [
   ['コン','fox','#d68958','#5d8bc6','#bf6259','#94646d'],
   ['モチ','rabbit','#efe2c4','#db9954','#d8a293','#876084'],
@@ -21,6 +23,9 @@ export async function createTable(stage) {
   const canvas = stage.querySelector('canvas');
   const nameplates = stage.querySelector('.table-names');
   const stampLayer = stage.querySelector('.table-stamps');
+  const wordCard = stage.querySelector('.table-word');
+  const wordRule = stage.querySelector('.table-word-rule');
+  const wordAwards = stage.querySelector('.table-word-points');
   const note = stage.querySelector('.table-note');
   const meter = stage.querySelector('.table-meter');
   const perfectBadge = stage.querySelector('.table-perfect');
@@ -213,6 +218,7 @@ export async function createTable(stage) {
   const back = cardTexture('', '', false);
   let plates = [], cards = [], seatKey, cardKey, revealKey, tween, progress = 0;
   let targetMark, perfectNames = [], perfectIds = [];
+  let wordView, wordKey;
   const seatHalo = new T.TorusGeometry(.48, .032, 8, 36);
   const haloMaterial = new T.MeshBasicMaterial({ color: '#ffda75' });
   const bubbles = new Map();
@@ -236,6 +242,62 @@ export async function createTable(stage) {
     }
   }
 
+  function positionWord() {
+    if (!wordView) return;
+    const plate = plates.find(seat => seat.uid === wordView.player);
+    if (wordView.stage === 'result') {
+      wordCard.style.left = '50%';
+      wordCard.style.top = '48%';
+    } else if (plate) {
+      nameAnchor.copy(plate.wordSpot).project(camera);
+      wordCard.style.left = Math.max(22, Math.min(78, (nameAnchor.x * .5 + .5) * 100)) + '%';
+      wordCard.style.top = Math.max(46, Math.min(72, (.5 - nameAnchor.y * .5) * 100)) + '%';
+    } else {
+      wordCard.style.left = '50%';
+      wordCard.style.top = '72%';
+    }
+  }
+
+  function refreshWord(view) {
+    wordView = view;
+    wordCard.hidden = !view || (view.stage === 'result' && view.reason === 'timeout');
+    wordRule.hidden = !view?.cardLabel || view.stage !== 'play';
+    wordAwards.hidden = view?.stage !== 'result';
+    stage.classList.toggle('word-ng', view?.stage === 'result' && view.reason === 'ng');
+    stage.classList.toggle('word-self-active', view?.stage === 'play' && view.player === viewer);
+    const key = view && `${view.stage}/${view.turn}/${view.word}/${view.player}`;
+    if (key === wordKey) return;
+    wordKey = key;
+    if (!view) return;
+    const hits = Object.values(view.hits ?? {});
+    decorateWord(wordCard, view.word, view.stage === 'play' ? view.letterIndex : -1, hits);
+    wordCard.classList.toggle('word-card-loss', view.stage === 'result');
+    wordRule.textContent = view.cardLabel;
+    wordAwards.replaceChildren(...Object.entries(view.points).map(([id, points]) => {
+      const label = document.createElement('span');
+      label.textContent = `${view.names[id]} +${points}`;
+      label.className = points === 2 ? 'word-double' : '';
+      return label;
+    }));
+    if (view.stage === 'play') {
+      wordCard.style.transition = 'none';
+      wordCard.style.left = '50%';
+      wordCard.style.top = '48%';
+      wordCard.getBoundingClientRect();
+      wordCard.style.transition = '';
+      if (!motion.matches && !wordRule.hidden) {
+        wordRule.getAnimations().forEach(animation => animation.cancel());
+        wordRule.animate([{ transform: 'rotateX(90deg)' }, { transform: 'rotateX(0deg)' }], { duration: 330, delay: 340, fill: 'backwards' });
+      }
+    } else if (!motion.matches && view.reason === 'ng') {
+      wordCard.animate([
+        { transform: 'scale(.75)', filter: 'brightness(1.5)' },
+        { transform: 'scale(1.21)', offset: .48 },
+        { transform: 'scale(1)' }
+      ], { duration: 500, fill: 'both' });
+    }
+  }
+
   function draw() {
     camera.position.lerpVectors(seatedCamera, tableCamera, progress);
     camera.lookAt(focus.lerpVectors(seatedTarget, tableTarget, progress));
@@ -246,6 +308,7 @@ export async function createTable(stage) {
       name.style.top = (.5 - nameAnchor.y * .5) * 100 + '%';
     }
     positionStamps();
+    positionWord();
     const flip = Math.max(0, Math.min(1, (progress - .37) / .63));
     for (const { tile, front } of cards) {
       tile.position.y = 1.167 + Math.sin(flip * Math.PI) * .13;
@@ -326,7 +389,10 @@ export async function createTable(stage) {
       const halo = piece(seatGroup, seatHalo, haloMaterial, x, .043, z);
       halo.rotation.x = -Math.PI / 2;
       halo.visible = false;
-      return { uid: player.uid, name, halo, position: new T.Vector3(x, height, z) };
+      return {
+        uid: player.uid, name, halo, position: new T.Vector3(x, height, z),
+        wordSpot: new T.Vector3(x * .52, 1.21, z * .5)
+      };
     });
     if (!self) return;
     const [, species, skin, shirt] = avatarProfile(self.avatar);
@@ -410,8 +476,10 @@ export async function createTable(stage) {
         targetMark = undefined;
         meter.hidden = true;
         perfectBadge.hidden = true;
+        refreshWord(null);
         return;
       }
+      viewer = view.uid;
       const others = view.players.filter(player => player.uid !== view.uid).slice(0, 5);
       const self = view.players.find(player => player.uid === view.uid);
       const nextSeatKey = JSON.stringify([others, self]);
@@ -428,7 +496,12 @@ export async function createTable(stage) {
       targetMark = view.meterTarget;
       perfectNames = view.perfect ?? [];
       perfectIds = view.perfectIds ?? [];
-      for (const { uid, halo } of plates) halo.visible = perfectIds.includes(uid);
+      refreshWord(view.word);
+      for (const { uid, halo, name } of plates) {
+        const active = view.word?.stage === 'play' && uid === view.word.player;
+        name.classList.toggle('word-active', active);
+        halo.visible = active || perfectIds.includes(uid);
+      }
       perfectBadge.textContent = perfectNames.join('、') + ' ぴったり！';
       meter.dataset.target = targetMark ?? '';
       stage.classList.toggle('is-revealed', Boolean(view.reveal));

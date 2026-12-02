@@ -7,7 +7,7 @@
   <meta name="description" content="友達を招待して遊べるオンラインミニゲーム。">
   <title>よなよな遊び場</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./style.css?v=competitive-meter">
+  <link rel="stylesheet" href="./style.css?v=ng-shiritori">
 </head>
 <body>
   <header class="top">
@@ -56,6 +56,9 @@
         <canvas></canvas>
         <div class="table-names"></div>
         <div class="table-stamps"></div>
+        <div class="table-word" hidden></div>
+        <div class="table-word-rule" hidden></div>
+        <div class="table-word-points" hidden></div>
         <p class="table-note"></p>
         <div class="table-meter" hidden>
           <canvas width="400" height="168"></canvas>
@@ -63,6 +66,7 @@
         </div>
         <p class="table-perfect" hidden></p>
       </div>
+      <section id="word-panel" class="panel round" aria-label="NGしりとり" hidden></section>
       <section id="stamp-tools" aria-labelledby="stamp-title" hidden>
         <h2 id="stamp-title">スタンプ</h2>
         <div id="stamp-choices" role="group" aria-labelledby="stamp-title"></div>
@@ -76,6 +80,6 @@
     </section>
     <p id="notice" class="notice" role="status" hidden></p>
   </main>
-  <script type="module" src="./app.mjs?v=meter-reveal"></script>
+  <script type="module" src="./app.mjs?v=ng-shiritori"></script>
 </body>
 </html>

@@ -12,6 +12,10 @@ export const games = {
   rps: {
     title: 'じゃんけん', icon: '✊', tone: 'mint',
     description: 'みんなで一斉にグー・チョキ・パー。勝った人に１点！'
+  },
+  shiritori: {
+    title: 'NGしりとり', icon: 'あ', tone: 'coral',
+    description: '秘密の2文字を仕掛ける、2〜4人のしりとり。'
   }
 };
 

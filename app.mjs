@@ -1,6 +1,7 @@
 import config from './firebase-config.mjs';
-import { games, hands, meterSeriesScores, preparedHint, preparedHintCount, roundPoints, scoreRound } from './games.mjs?v=competitive-meter';
-import { avatarProfile, cast, createTable } from './table.mjs?v=meter-reveal';
+import { games, hands, meterSeriesScores, preparedHint, preparedHintCount, roundPoints, scoreRound } from './games.mjs?v=ng-shiritori';
+import { avatarProfile, cast, createTable } from './table.mjs?v=ng-shiritori';
+import { createWordRound, newWordGame, secretPath, wordModes, wordPath } from './shiritori.mjs?v=ng-shiritori';
 
 const $ = id => document.getElementById(id);
 const codePattern = /^[0-9a-f]{22}$/;
@@ -21,6 +22,7 @@ let codeTimer;
 let issuingCode = false;
 let online = false, roundStamps = {}, stampPending, nextStampAt = 0, stampTimer, stampFeedKey;
 let table;
+let wordRound;
 let avatar = 'cat';
 try {
   avatar = avatarProfile(localStorage.getItem('party-avatar'))[1];
@@ -69,17 +71,27 @@ async function run(action) {
 function catalog(interactive = false) {
   const grid = element('div', '', 'games');
   for (const [key, game] of Object.entries(games)) {
-    const tile = interactive ? button('', () => startRound(key)) : element('article');
+    const modes = interactive && key === 'shiritori';
+    const tile = interactive && !modes ? button('', () => startRound(key)) : element('article');
     tile.className = 'game';
-    if (interactive) tile.disabled = busy || people().length < 2;
+    if (interactive && !modes) tile.disabled = busy || people().length < 2;
     const icon = element('span', game.icon, `icon ${game.tone}`);
     icon.setAttribute('aria-hidden', 'true');
-    if (interactive) {
+    if (interactive && !modes) {
       const title = element('span', game.title, 'game-title');
       const description = element('span', game.description, 'game-description');
       tile.append(icon, title, description);
     } else {
       tile.append(icon, element('h3', game.title), element('p', game.description));
+    }
+    if (modes) {
+      const actions = element('div', '', 'word-mode-choices');
+      for (const [mode, label] of Object.entries(wordModes)) {
+        const choice = button(label, () => startWordGame(mode));
+        choice.disabled = busy || people().length < 2 || people().length > 4;
+        actions.append(choice);
+      }
+      tile.append(actions);
     }
     grid.append(tile);
   }
@@ -104,6 +116,9 @@ function totals() {
     for (const [id, points] of Object.entries(roundPoints(scoreRound(meta.round, votes)))) {
       if (points) scores[id] = (scores[id] ?? 0) + points;
     }
+  }
+  for (const [id, points] of Object.entries(wordRound?.points() ?? {})) {
+    if (points) scores[id] = (scores[id] ?? 0) + points;
   }
   return scores;
 }
@@ -279,6 +294,9 @@ function watchRound(round) {
   }
   watchedRound = key;
   votes = undefined;
+  wordRound?.close();
+  wordRound = undefined;
+  $('word-panel').hidden = round?.game !== 'shiritori';
   if (!round) return;
   const id = roomId;
   unsubscribeRound.push(watchScoped(signalPath(round), snapshot => {
@@ -289,6 +307,19 @@ function watchRound(round) {
     if (changed) render();
     else renderStamps();
   }));
+  if (round.game === 'shiritori' && Object.hasOwn(round.roster, uid)) {
+    wordRound = createWordRound({
+      panel: $('word-panel'), round, uid,
+      paths: { game: wordPath(id, round), secrets: secretPath(id, round) },
+      subscribe: watchScoped, read, write,
+      update: changes => api.update(ref('/'), changes),
+      transact: (path, change) => api.runTransaction(ref(path), change, { applyLocally: false }),
+      now: serverNow, host, denied,
+      goLobby: () => run(goLobby), replay: mode => run(() => startWordGame(mode)),
+      changed: render
+    });
+    return;
+  }
   if (meta.phase === 'result' && Object.hasOwn(round.roster, uid)) {
     read(ballotPath(round)).then(result => {
       if (roomId !== id || watchedRound !== key) return;
@@ -298,6 +329,22 @@ function watchRound(round) {
       if (roomId === id && watchedRound === key) reconnectedError(error);
     });
   }
+}
+
+async function startWordGame(mode) {
+  if (!host() || !(meta.phase === 'lobby' || (meta.round?.game === 'shiritori' && wordRound?.view()?.stage === 'result'))) return;
+  const previous = meta.round;
+  const roster = Object.fromEntries(people().map(player => [player.uid, player.name]));
+  const players = Object.keys(roster);
+  if (players.length < 2 || players.length > 4) throw new Error('NGしりとりは2〜4人で遊べます。');
+  const round = { id: randomHex(10), game: 'shiritori', wordMode: mode, roster };
+  await api.update(ref('/'), {
+    [`${metaPath()}/phase`]: 'play',
+    [`${metaPath()}/round`]: round,
+    [`${metaPath()}/scores`]: totals(),
+    [`${wordPath(roomId, round)}/state`]: newWordGame(players)
+  });
+  if (previous) await clearRound(previous);
 }
 
 async function startRound(game, continueMeter = false) {
@@ -345,7 +392,16 @@ function sameMeterPlayers(round) {
 }
 
 async function clearRound(round) {
-  await api.update(ref('/'), { [signalPath(round)]: null, [ballotPath(round)]: null });
+  await api.update(ref('/'), roundDeletes(round));
+}
+
+function roundDeletes(round) {
+  const changes = { [signalPath(round)]: null, [ballotPath(round)]: null };
+  if (round.game === 'shiritori') {
+    changes[wordPath(roomId, round)] = null;
+    changes[secretPath(roomId, round)] = null;
+  }
+  return changes;
 }
 
 async function goLobby() {
@@ -522,7 +578,12 @@ function render() {
   renderTable(players);
   renderStamps();
   body.replaceChildren();
-  if (meta.round) renderRound(body, meta.round);
+  if (meta.round && meta.round.game !== 'shiritori') renderRound(body, meta.round);
+  else if (meta.round?.game === 'shiritori') {
+    if (!wordRound && !Object.hasOwn(meta.round.roster, uid)) {
+      $('word-panel').textContent = 'この試合は観戦中です。';
+    }
+  }
   else if (host()) {
     body.append(element('h2', 'ゲームを選ぶ'));
     if (people().length < 2) body.append(element('p', '招待リンクを送って、２人以上で始めましょう。', 'muted'));
@@ -542,7 +603,7 @@ function playerStampSeat() {
 function renderStamps() {
   clearTimeout(stampTimer);
   const tools = $('stamp-tools');
-  const active = Boolean(roomId && meta?.round);
+  const active = Boolean(roomId && meta?.round && (meta.round.game !== 'shiritori' || wordRound?.view()));
   tools.hidden = !active;
   if (!active) {
     $('stamp-feed').replaceChildren();
@@ -607,6 +668,7 @@ function renderTable(players) {
   if (!table) return;
   const round = meta.round;
   const result = round && votes ? scoreRound(round, votes) : null;
+  const word = wordRound?.view();
   const cards = round ? Object.entries(round.roster).filter(([id]) => !round.meter || id !== round.author).map(([id, name]) => ({
     name,
     answered: Boolean(signals.ready?.[id]) || Boolean(votes && Object.hasOwn(votes, id)),
@@ -620,8 +682,9 @@ function renderTable(players) {
     meterTarget: result?.target,
     perfect: result?.target ? result.winners.map(id => round.roster[id]) : [],
     perfectIds: result?.target ? result.winners : [],
-    reveal: result ? round.id : undefined,
-    note: round?.prompt ?? (round ? games[round.game].title : '')
+    reveal: result || word?.stage === 'result' ? round.id : undefined,
+    note: round?.prompt ?? (round ? games[round.game].title : ''),
+    word
   });
 }
 
@@ -630,6 +693,9 @@ function showHome() {
   [...unsubscribeRoom, ...unsubscribeRound].forEach(stop => stop());
   unsubscribeRoom = [];
   unsubscribeRound = [];
+  wordRound?.close();
+  wordRound = undefined;
+  $('word-panel').hidden = true;
   roomId = meta = watchedRound = undefined;
   members = {};
   signals = {};
@@ -650,10 +716,7 @@ async function leave() {
   if (!roomId) return;
   if (host()) {
     const changes = { [metaPath()]: null, [memberPath()]: null };
-    if (meta.round) {
-      changes[signalPath(meta.round)] = null;
-      changes[ballotPath(meta.round)] = null;
-    }
+    if (meta.round) Object.assign(changes, roundDeletes(meta.round));
     await api.update(ref('/'), changes);
   } else {
     const seat = Object.entries(members).find(([, player]) => player?.uid === uid);
