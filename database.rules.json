@@ -59,6 +59,9 @@
           "name": {
             ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16"
           },
+          "avatar": {
+            ".validate": "newData.isString() && newData.val().matches(/^(fox|rabbit|bear|cat|panda|dog|penguin|frog|hedgehog|axolotl)$/)"
+          },
           "$other": {
             ".validate": false
           }
