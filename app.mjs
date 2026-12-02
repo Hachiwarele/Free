@@ -100,7 +100,7 @@ async function enter(create) {
   if (!codePattern.test(id)) throw new Error('招待コードを確認してください。');
 
   if (create) {
-    await api.update(ref(''), {
+    await api.update(ref('/'), {
       [`partyRooms/${id}`]: { host: uid, phase: 'lobby' },
       [`partySeats/${id}/0`]: { uid, name }
     });
@@ -138,16 +138,28 @@ async function enter(create) {
       watchRound(meta.round);
       render();
     }, reconnectedError),
-    api.onValue(ref(memberPath()), snapshot => {
+    watchScoped(memberPath(), snapshot => {
       members = snapshot.val() ?? {};
       render();
-    }, reconnectedError)
+    })
   ];
 }
 
 function reconnectedError(error) {
   console.error(error);
   notify('部屋のデータを読み込めませんでした。');
+}
+
+function watchScoped(path, onSnapshot) {
+  let authorized = false;
+  return api.onValue(ref(path), snapshot => {
+    authorized = true;
+    onSnapshot(snapshot);
+  }, error => {
+    // Firebase revokes scoped listeners when a room closes or its round changes.
+    if (authorized && /permission.denied/i.test(String(error.code))) return;
+    reconnectedError(error);
+  });
 }
 
 function watchRound(round) {
@@ -160,15 +172,19 @@ function watchRound(round) {
   signals = {};
   votes = undefined;
   if (!round) return;
-  unsubscribeRound.push(api.onValue(ref(signalPath(round)), snapshot => {
+  const id = roomId;
+  unsubscribeRound.push(watchScoped(signalPath(round), snapshot => {
     signals = snapshot.val() ?? {};
     render();
-  }, reconnectedError));
+  }));
   if (meta.phase === 'result' && Object.hasOwn(round.roster, uid)) {
-    unsubscribeRound.push(api.onValue(ref(ballotPath(round)), snapshot => {
-      votes = snapshot.val() ?? {};
+    read(ballotPath(round)).then(result => {
+      if (roomId !== id || watchedRound !== key) return;
+      votes = result ?? {};
       render();
-    }, reconnectedError));
+    }).catch(error => {
+      if (roomId === id && watchedRound === key) reconnectedError(error);
+    });
   }
 }
 
@@ -193,7 +209,7 @@ async function startRound(game) {
 }
 
 async function clearRound(round) {
-  await api.update(ref(''), { [signalPath(round)]: null, [ballotPath(round)]: null });
+  await api.update(ref('/'), { [signalPath(round)]: null, [ballotPath(round)]: null });
 }
 
 async function goLobby() {
@@ -210,7 +226,7 @@ async function submit(round, value, clue) {
     [`${signalPath(round)}/ready/${uid}`]: true
   };
   if (clue) changes[`${signalPath(round)}/clue`] = clue;
-  await api.update(ref(''), changes);
+  await api.update(ref('/'), changes);
   draft = '';
 }
 
@@ -357,7 +373,7 @@ async function leave() {
       changes[signalPath(meta.round)] = null;
       changes[ballotPath(meta.round)] = null;
     }
-    await api.update(ref(''), changes);
+    await api.update(ref('/'), changes);
   } else {
     const seat = Object.entries(members).find(([, player]) => player?.uid === uid);
     if (seat) await write(`${memberPath()}/${seat[0]}`, null);
