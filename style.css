@@ -94,3 +94,8 @@ summary { cursor: pointer; }
 @media (max-width:500px) {
   .game-table { aspect-ratio:1.25; }
 }
+.short-invite { margin-block: 0 16px; }
+#issued-code { display: flex; align-items: center; flex-wrap: wrap; column-gap: 14px; row-gap: 8px; color: var(--dim); }
+#issued-code div { display: flex; align-items: center; gap: 9px; white-space: nowrap; }
+#issued-code p { font-size: .85rem; }
+#room-code { color: var(--accent); font-size: 1.3rem; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: .12em; user-select: all; }

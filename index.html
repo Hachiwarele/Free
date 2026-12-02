@@ -7,7 +7,7 @@
   <meta name="description" content="友達を招待して遊べるオンラインミニゲーム。">
   <title>よなよな遊び場</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./style.css?v=round-table">
+  <link rel="stylesheet" href="./style.css?v=invite-code">
 </head>
 <body>
   <header class="top">
@@ -30,7 +30,7 @@
         <div class="join">
           <label for="code">招待コード</label>
           <div>
-            <input id="code" maxlength="22" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="招待コードを貼り付け">
+            <input id="code" maxlength="22" inputmode="numeric" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="4桁の数字">
             <button id="join">参加する</button>
           </div>
         </div>
@@ -44,6 +44,14 @@
         <div class="actions"><button id="invite">招待リンクをコピー</button><button id="leave">退出</button></div>
       </div>
       <details class="invite-details"><summary>招待情報を表示</summary><output id="invite-url"></output></details>
+      <div id="short-invite" class="short-invite" hidden>
+        <button id="issue-code" type="button">4桁コードを発行</button>
+        <div id="issued-code" hidden>
+          <div><span>招待コード</span><output id="room-code" aria-live="polite"></output></div>
+          <p>発行から10分間、ロビーで使えます</p>
+          <button id="revoke-code" type="button">コードを無効にする</button>
+        </div>
+      </div>
       <div id="game-table" class="game-table" aria-hidden="true" hidden>
         <canvas></canvas>
         <div class="table-names"></div>
@@ -57,6 +65,6 @@
     </section>
     <p id="notice" class="notice" role="status" hidden></p>
   </main>
-  <script type="module" src="./app.mjs?v=round-table"></script>
+  <script type="module" src="./app.mjs?v=invite-code"></script>
 </body>
 </html>

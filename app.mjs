@@ -4,10 +4,15 @@ import { avatarProfile, cast, createTable } from './table.mjs';
 
 const $ = id => document.getElementById(id);
 const codePattern = /^[0-9a-f]{22}$/;
+const shortCodePattern = /^[0-9]{4}$/;
+const codeDuration = 10 * 60 * 1000;
 const inviteCode = new URL(location.href).searchParams.get('room') ?? '';
 let api, db, uid, roomId, meta, members = {}, signals = {}, votes;
 let unsubscribeRoom = [], unsubscribeRound = [], watchedRound, busy = false, noticeTimer;
 let draft = '';
+let serverOffset = 0;
+let codeTimer;
+let issuingCode = false;
 let table;
 let avatar = 'cat';
 try {
@@ -95,6 +100,7 @@ function totals() {
 }
 const people = () => [...new Map(Object.values(members).filter(Boolean).map(player => [player.uid, player])).values()];
 const denied = error => /permission.denied/i.test(String(error.code ?? error.message));
+const serverNow = () => Date.now() + serverOffset;
 const invitation = () => {
   const url = new URL(location.href);
   url.search = '';
@@ -107,8 +113,7 @@ async function enter(create) {
   if (!uid) throw new Error('接続の準備がまだできていません。');
   const name = $('nickname').value.trim();
   if (!name) throw new Error('ニックネームを入力してください。');
-  const id = create ? randomHex(11) : $('code').value.trim().toLowerCase();
-  if (!codePattern.test(id)) throw new Error('招待コードを確認してください。');
+  const id = create ? randomHex(11) : await resolveInvite($('code').value);
   const member = { uid, name };
   const styled = { ...member, avatar };
 
@@ -166,6 +171,64 @@ async function enter(create) {
       render();
     })
   ];
+}
+
+async function resolveInvite(input) {
+  const code = input.trim().normalize('NFKC').toLowerCase();
+  if (codePattern.test(code)) return code;
+  if (!shortCodePattern.test(code)) throw new Error('4桁の招待コードを入力してください。');
+  try {
+    const room = await read(`partyCodes/${code}`);
+    if (codePattern.test(room ?? '')) return room;
+  } catch (error) {
+    if (!denied(error)) throw error;
+  }
+  throw new Error('使える招待コードが見つかりません。部屋がロビーにいるか確認してください。');
+}
+
+async function issueCode() {
+  if (!host() || meta.phase !== 'lobby') return;
+  issuingCode = true;
+  renderInviteCode();
+  try {
+    const seen = new Set();
+    while (seen.size < 8) {
+      const number = crypto.getRandomValues(new Uint32Array(1))[0] % 10000;
+      const code = String(number).padStart(4, '0');
+      if (seen.has(code)) continue;
+      seen.add(code);
+      try {
+        await api.update(ref('/'), {
+          [`partyCodes/${code}`]: roomId,
+          [`${metaPath()}/invite`]: { code, expiresAt: Math.floor(serverNow() + codeDuration) }
+        });
+        return;
+      } catch (error) {
+        if (!denied(error)) throw error;
+        if (!host() || meta.phase !== 'lobby') return;
+      }
+    }
+    throw new Error('4桁コードを発行できませんでした。招待リンクも使えます。');
+  } finally {
+    issuingCode = false;
+  }
+}
+
+function renderInviteCode() {
+  clearTimeout(codeTimer);
+  const panel = $('short-invite');
+  panel.hidden = !host() || meta.phase !== 'lobby';
+  if (panel.hidden) return;
+  const invite = meta.invite;
+  const remaining = (invite?.expiresAt ?? 0) - serverNow();
+  const active = remaining > 0 && !issuingCode;
+  $('issue-code').hidden = active;
+  $('issue-code').disabled = busy;
+  $('issued-code').hidden = !active;
+  $('revoke-code').disabled = busy;
+  if (!active) return;
+  $('room-code').textContent = invite.code;
+  codeTimer = setTimeout(renderInviteCode, remaining + 30);
 }
 
 async function withAvatar(writeMember, styled, standard) {
@@ -364,6 +427,7 @@ function renderRound(body, round) {
 
 function render() {
   if (!roomId || !meta) return;
+  renderInviteCode();
   const body = $('room-body');
   const focused = document.activeElement?.id === 'round-input';
   const cursor = focused ? document.activeElement.selectionStart : null;
@@ -416,6 +480,7 @@ function renderTable(players) {
 }
 
 function showHome() {
+  clearTimeout(codeTimer);
   [...unsubscribeRoom, ...unsubscribeRound].forEach(stop => stop());
   unsubscribeRoom = [];
   unsubscribeRound = [];
@@ -492,6 +557,10 @@ $('invite').addEventListener('click', () => run(async () => {
     notify('表示されたリンクをコピーしてください。');
   }
 }));
+$('issue-code').addEventListener('click', () => run(issueCode));
+$('revoke-code').addEventListener('click', () => run(async () => {
+  if (host() && meta.phase === 'lobby') await write(`${metaPath()}/invite`, null);
+}));
 $('leave').addEventListener('click', () => run(leave));
 
 async function connect() {
@@ -512,6 +581,10 @@ async function connect() {
     uid = (authentication.currentUser ?? (await auth.signInAnonymously(authentication)).user).uid;
     api = database;
     db = api.getDatabase(instance);
+    api.onValue(ref('.info/serverTimeOffset'), snapshot => {
+      serverOffset = snapshot.val() ?? 0;
+      if (roomId && meta) renderInviteCode();
+    });
     api.onValue(ref('.info/connected'), snapshot => {
       const online = snapshot.val() === true;
       $('create').disabled = $('join').disabled = !online;
