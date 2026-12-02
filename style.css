@@ -153,3 +153,10 @@ summary { cursor: pointer; }
 #word-panel:not([hidden]) { margin-bottom:14px; }
 @keyframes word-accent { from { font-size:1em; color:inherit; } to { font-size:1.24em; color:#9b3b40; } }
 @media(prefers-reduced-motion:no-preference) { .table-word .word-tail { animation:word-accent 170ms 445ms both; } }
+.lobby-games .game { display:flex; flex-direction:column; align-items:flex-start; min-width:0; }
+.lobby-pick-list { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:7px; width:100%; }
+.lobby-pick-list:empty { display:none; }
+.lobby-pick-stamp { background:#ffe1a0; color:#493247; padding:3px 6px; border-radius:6px; font-size:.76rem; font-weight:760; overflow-wrap:anywhere; max-width:100%; }
+.lobby-pick { font-size:.82rem; min-height:42px; padding:5px 7px; margin-top:9px; text-align:left; white-space:normal; }
+.lobby-pick[aria-pressed="true"] { color:#352735; background:var(--accent); border-color:var(--accent); }
+.lobby-games .word-mode-choices button { min-width:0; }

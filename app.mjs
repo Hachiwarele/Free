@@ -4,7 +4,7 @@ import { avatarProfile, cast, createTable } from './table.mjs?v=ng-shiritori';
 import { createWordRound, newWordGame, secretPath, wordModes, wordPath } from './shiritori.mjs?v=word-lobby-2';
 
 const $ = id => document.getElementById(id);
-const pageBuild = 'word-lobby-2';
+const pageBuild = 'lobby-picks';
 const codePattern = /^[0-9a-f]{22}$/;
 const shortCodePattern = /^[0-9]{4}$/;
 const codeDuration = 10 * 60 * 1000;
@@ -25,6 +25,7 @@ let online = false, roundStamps = {}, stampPending, nextStampAt = 0, stampTimer,
 let table;
 let wordRound;
 let resumeChecked = false;
+let lobbyPicks = {}, lobbyPickAccess = null, pendingLobbyPick;
 let avatar = 'cat';
 try {
   avatar = avatarProfile(localStorage.getItem('party-avatar'))[1];
@@ -95,28 +96,43 @@ async function run(action) {
   }
 }
 
-function catalog(interactive = false) {
-  const grid = element('div', '', 'games');
+function catalog(lobby = false) {
+  const grid = element('div', '', lobby ? 'games lobby-games' : 'games');
+  const canStart = lobby && host();
+  const playerCount = canStart ? people().length : 0;
   for (const [key, game] of Object.entries(games)) {
-    const modes = interactive && key === 'shiritori';
-    const tile = interactive && !modes ? button('', () => startRound(key)) : element('article');
-    tile.className = 'game';
-    if (interactive && !modes) tile.disabled = busy || people().length < 2;
+    const tile = element('article', '', 'game');
+    if (lobby) {
+      tile.dataset.game = key;
+      const votes = element('div', '', 'lobby-pick-list');
+      votes.setAttribute('aria-label', 'このゲームを希望している人');
+      tile.append(votes);
+    }
     const icon = element('span', game.icon, `icon ${game.tone}`);
     icon.setAttribute('aria-hidden', 'true');
-    if (interactive && !modes) {
-      const title = element('span', game.title, 'game-title');
-      const description = element('span', game.description, 'game-description');
-      tile.append(icon, title, description);
-    } else {
-      tile.append(icon, element('h3', game.title), element('p', game.description));
+    tile.append(icon, element('h3', game.title), element('p', game.description));
+    if (lobby) {
+      const pick = element('button', '🙋 これやりたい！', 'lobby-pick');
+      pick.type = 'button';
+      pick.setAttribute('aria-label', `${game.title}をやりたい`);
+      pick.setAttribute('aria-pressed', 'false');
+      pick.hidden = true;
+      pick.addEventListener('click', () => sendLobbyPick(key));
+      tile.append(pick);
     }
-    if (modes) {
+    if (canStart) {
       const actions = element('div', '', 'word-mode-choices');
-      for (const [mode, label] of Object.entries(wordModes)) {
-        const choice = button(label, () => startWordGame(mode));
-        choice.disabled = busy || people().length < 2 || people().length > 4;
-        actions.append(choice);
+      if (key === 'shiritori') {
+        for (const [mode, label] of Object.entries(wordModes)) {
+          const choice = button(label, () => startWordGame(mode));
+          choice.disabled = busy || playerCount < 2 || playerCount > 4;
+          actions.append(choice);
+        }
+      } else {
+        const start = button('始める', () => startRound(key), true);
+        start.setAttribute('aria-label', `${game.title}を始める`);
+        start.disabled = busy || playerCount < 2;
+        actions.append(start);
       }
       tile.append(actions);
     }
@@ -131,6 +147,7 @@ function randomHex(length) {
 
 const metaPath = () => `partyRooms/${roomId}`;
 const memberPath = () => `partySeats/${roomId}`;
+const lobbyPickPath = () => `partyPicks/${roomId}`;
 const signalPath = round => `partySignals/${roomId}/${round.id}`;
 const ballotPath = round => `partyBallots/${roomId}/${round.id}`;
 const ref = path => api.ref(db, path);
@@ -225,8 +242,68 @@ function openRoom(id) {
     watchScoped(memberPath(), snapshot => {
       members = snapshot.val() ?? {};
       render();
+    }),
+    api.onValue(ref(lobbyPickPath()), snapshot => {
+      lobbyPickAccess = true;
+      lobbyPicks = snapshot.val() ?? {};
+      renderLobbyPicks();
+    }, error => {
+      if (roomId !== id || lobbyPickAccess === true) return;
+      if (denied(error)) lobbyPickAccess = false;
+      renderLobbyPicks();
     })
   ];
+}
+
+function renderLobbyPicks() {
+  const grid = document.querySelector('#room-body .lobby-games');
+  if (!grid || meta?.phase !== 'lobby') return;
+  const seat = Object.keys(members).find(key => members[key]?.uid === uid);
+  const mine = lobbyPicks[seat];
+  for (const card of grid.children) {
+    const game = card.dataset.game;
+    const pick = card.querySelector('.lobby-pick');
+    pick.hidden = lobbyPickAccess !== true;
+    pick.disabled = !online || seat === undefined || Boolean(pendingLobbyPick);
+    pick.setAttribute('aria-pressed', String(mine?.uid === uid && mine.game === game));
+    const votes = Object.entries(lobbyPicks).flatMap(([slot, preference]) => {
+      const player = members[slot];
+      if (preference?.game !== game || !player || preference.uid !== player.uid) return [];
+      return [element('span', `🙋 ${player.name}`, 'lobby-pick-stamp')];
+    });
+    card.querySelector('.lobby-pick-list').replaceChildren(...votes);
+  }
+}
+
+async function sendLobbyPick(game) {
+  if (!online || meta?.phase !== 'lobby' || pendingLobbyPick || lobbyPickAccess !== true) return;
+  const seat = Object.keys(members).find(key => members[key]?.uid === uid);
+  if (seat === undefined) return;
+  const current = lobbyPicks[seat];
+  const pending = {};
+  pendingLobbyPick = pending;
+  renderLobbyPicks();
+  try {
+    await write(`${lobbyPickPath()}/${seat}`, current?.uid === uid && current.game === game ? null : { uid, game });
+  } catch {
+    if (pendingLobbyPick === pending && meta?.phase === 'lobby') notify('スタンプを送れませんでした。もう一度お試しください。');
+  } finally {
+    if (pendingLobbyPick === pending) {
+      pendingLobbyPick = undefined;
+      renderLobbyPicks();
+    }
+  }
+}
+
+async function updateAndClearPicks(changes, path = lobbyPickPath()) {
+  const update = values => api.update(ref('/'), values);
+  if (lobbyPickAccess === false) return update(changes);
+  try {
+    return await update({ ...changes, [path]: null });
+  } catch (error) {
+    if (lobbyPickAccess === true || !denied(error)) throw error;
+    return update(changes);
+  }
 }
 
 async function resumeInvitation() {
@@ -406,7 +483,7 @@ async function startWordGame(mode) {
   const players = Object.keys(roster);
   if (players.length < 2 || players.length > 4) throw new Error('NGしりとりは2〜4人で遊べます。');
   const round = { id: randomHex(10), game: 'shiritori', wordMode: mode, roster };
-  await api.update(ref('/'), {
+  await updateAndClearPicks({
     [`${metaPath()}/phase`]: 'play',
     [`${metaPath()}/round`]: round,
     [`${metaPath()}/scores`]: totals(),
@@ -449,7 +526,9 @@ async function startRound(game, continueMeter = false) {
     }
   }
   const previousRound = meta.round;
-  await api.update(ref(metaPath()), { phase: 'play', round, scores: totals() });
+  await updateAndClearPicks({
+    [`${metaPath()}/phase`]: 'play', [`${metaPath()}/round`]: round, [`${metaPath()}/scores`]: totals()
+  });
   if (previousRound) await clearRound(previousRound);
 }
 
@@ -475,7 +554,9 @@ function roundDeletes(round) {
 async function goLobby() {
   if (!host()) return;
   const previousRound = meta.round;
-  await api.update(ref(metaPath()), { phase: 'lobby', round: null, scores: totals() });
+  await updateAndClearPicks({
+    [`${metaPath()}/phase`]: 'lobby', [`${metaPath()}/round`]: null, [`${metaPath()}/scores`]: totals()
+  });
   if (previousRound) await clearRound(previousRound);
 }
 
@@ -652,11 +733,12 @@ function render() {
       wordPanel.textContent = 'この試合は観戦中です。';
     }
   }
-  else if (host()) {
-    body.append(element('h2', 'ゲームを選ぶ'));
-    if (people().length < 2) body.append(element('p', '招待リンクを送って、２人以上で始めましょう。', 'muted'));
+  else {
+    body.append(element('h2', host() ? 'ゲームを選ぶ' : '遊べるゲーム'));
+    if (host() && players.length < 2) body.append(element('p', '招待リンクを送って、２人以上で始めましょう。', 'muted'));
     body.append(catalog(true));
-  } else body.append(element('p', '部屋主がゲームを選ぶまでお待ちください。', 'panel'));
+    renderLobbyPicks();
+  }
   if (focused && $('round-input')) {
     $('round-input').focus();
     $('round-input').setSelectionRange(cursor, cursor);
@@ -766,6 +848,9 @@ function showHome() {
   wordPanel.hidden = true;
   roomId = meta = watchedRound = undefined;
   members = {};
+  lobbyPicks = {};
+  lobbyPickAccess = null;
+  pendingLobbyPick = undefined;
   signals = {};
   roundStamps = {};
   stampPending = undefined;
@@ -785,10 +870,10 @@ async function leave() {
   if (host()) {
     const changes = { [metaPath()]: null, [memberPath()]: null };
     if (meta.round) Object.assign(changes, roundDeletes(meta.round));
-    await api.update(ref('/'), changes);
+    await updateAndClearPicks(changes);
   } else {
     const seat = Object.entries(members).find(([, player]) => player?.uid === uid);
-    if (seat) await write(`${memberPath()}/${seat[0]}`, null);
+    if (seat) await updateAndClearPicks({ [`${memberPath()}/${seat[0]}`]: null }, `${lobbyPickPath()}/${seat[0]}`);
   }
   showHome();
 }
@@ -880,6 +965,7 @@ async function connect() {
       $('create').disabled = $('join').disabled = !online;
       $('connection').textContent = online ? 'オンライン' : '再接続中';
       renderStamps();
+      renderLobbyPicks();
       if (online) void resumeInvitation();
     });
   } catch (error) {
