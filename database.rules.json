@@ -41,6 +41,18 @@
             ".validate": false
           }
         },
+        "invite": {
+          ".validate": "newData.hasChildren(['code','expiresAt']) && newData.child('code').isString() && newData.child('code').val().matches(/^[0-9]{4}$/) && newData.child('expiresAt').isNumber() && newData.child('expiresAt').val() > now && newData.child('expiresAt').val() <= now + 605000 && newData.parent().parent().parent().child('partyCodes').child(newData.child('code').val()).val() === $room",
+          "code": {
+            ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}$/)"
+          },
+          "expiresAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
         "$other": {
           ".validate": false
         }
@@ -98,6 +110,12 @@
             ".validate": "(root.child('partyRooms').child($room).child('round').child('game').val() === 'match' && newData.isString() && newData.val().length > 0 && newData.val().length <= 48) || (root.child('partyRooms').child($room).child('round').child('game').val() === 'rps' && (newData.val() === 'rock' || newData.val() === 'scissors' || newData.val() === 'paper')) || (root.child('partyRooms').child($room).child('round').child('game').val() === 'meter' && newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 10 && newData.parent().parent().parent().parent().child('partySignals').child($room).child($round).child('clue').exists())"
           }
         }
+      }
+    },
+    "partyCodes": {
+      "$code": {
+        ".read": "auth != null && $code.matches(/^[0-9]{4}$/) && data.isString() && root.child('partyRooms').child(data.val()).child('phase').val() === 'lobby' && root.child('partyRooms').child(data.val()).child('invite').child('code').val() === $code && root.child('partyRooms').child(data.val()).child('invite').child('expiresAt').val() > now",
+        ".write": "auth != null && $code.matches(/^[0-9]{4}$/) && newData.isString() && newData.val().matches(/^[0-9a-f]{22}$/) && root.child('partyRooms').child(newData.val()).child('host').val() === auth.uid && newData.parent().parent().child('partyRooms').child(newData.val()).child('phase').val() === 'lobby' && newData.parent().parent().child('partyRooms').child(newData.val()).child('invite').child('code').val() === $code && newData.parent().parent().child('partyRooms').child(newData.val()).child('invite').child('expiresAt').val() > now && (!data.exists() || data.val() === newData.val() || !(root.child('partyRooms').child(data.val()).child('invite').child('code').val() === $code && root.child('partyRooms').child(data.val()).child('invite').child('expiresAt').val() > now))"
       }
     }
   }
