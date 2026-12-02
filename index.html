@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#171526">
+  <meta name="theme-color" content="#242944">
   <meta name="description" content="友達を招待して遊べるオンラインミニゲーム。">
   <title>よなよな遊び場</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=round-table">
 </head>
 <body>
   <header class="top">
@@ -16,17 +16,15 @@
   </header>
   <main>
     <section id="home">
-      <div class="hero">
-        <div class="hero-copy">
-          <h1>今夜、なにして<br><em>遊ぶ？</em></h1>
-          <p>友達を誘って、ひと部屋で３つのミニゲーム。</p>
-        </div>
-        <div class="art" aria-hidden="true"><span>✦</span><span>✊</span><span>💬</span><span>🎯</span><span>✧</span></div>
-      </div>
       <form id="entry" class="panel entry">
+        <h1>テーブルにつく</h1>
         <div>
           <label for="nickname">ニックネーム</label>
           <input id="nickname" required maxlength="16" autocomplete="nickname" placeholder="例：はちわれ">
+        </div>
+        <div class="avatar-field">
+          <p id="avatar-label">自分のキャラクター</p>
+          <div id="avatar-choices" role="group" aria-labelledby="avatar-label"></div>
         </div>
         <button class="primary" id="create" type="button">部屋をつくる</button>
         <div class="join">
@@ -46,6 +44,11 @@
         <div class="actions"><button id="invite">招待リンクをコピー</button><button id="leave">退出</button></div>
       </div>
       <details class="invite-details"><summary>招待情報を表示</summary><output id="invite-url"></output></details>
+      <div id="game-table" class="game-table" aria-hidden="true" hidden>
+        <canvas></canvas>
+        <div class="table-names"></div>
+        <p class="table-note"></p>
+      </div>
       <section class="panel players" aria-labelledby="players-title">
         <h2 id="players-title">メンバー</h2>
         <ul id="members" class="members"></ul>
@@ -54,6 +57,6 @@
     </section>
     <p id="notice" class="notice" role="status" hidden></p>
   </main>
-  <script type="module" src="./app.mjs"></script>
+  <script type="module" src="./app.mjs?v=round-table"></script>
 </body>
 </html>

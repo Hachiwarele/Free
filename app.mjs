@@ -1,5 +1,6 @@
 import config from './firebase-config.mjs';
 import { games, hands, scoreRound } from './games.mjs';
+import { avatarProfile, cast, createTable } from './table.mjs';
 
 const $ = id => document.getElementById(id);
 const codePattern = /^[0-9a-f]{22}$/;
@@ -7,6 +8,13 @@ const inviteCode = new URL(location.href).searchParams.get('room') ?? '';
 let api, db, uid, roomId, meta, members = {}, signals = {}, votes;
 let unsubscribeRoom = [], unsubscribeRound = [], watchedRound, busy = false, noticeTimer;
 let draft = '';
+let table;
+let avatar = 'cat';
+try {
+  avatar = avatarProfile(localStorage.getItem('party-avatar'))[1];
+} catch {
+  // The picker still works when browser storage is unavailable.
+}
 
 function element(tag, text = '', className = '') {
   const node = document.createElement(tag);
@@ -86,6 +94,7 @@ function totals() {
   return scores;
 }
 const people = () => [...new Map(Object.values(members).filter(Boolean).map(player => [player.uid, player])).values()];
+const denied = error => /permission.denied/i.test(String(error.code ?? error.message));
 const invitation = () => {
   const url = new URL(location.href);
   url.search = '';
@@ -100,12 +109,15 @@ async function enter(create) {
   if (!name) throw new Error('ニックネームを入力してください。');
   const id = create ? randomHex(11) : $('code').value.trim().toLowerCase();
   if (!codePattern.test(id)) throw new Error('招待コードを確認してください。');
+  const member = { uid, name };
+  const styled = { ...member, avatar };
 
   if (create) {
-    await api.update(ref('/'), {
+    const createWith = player => api.update(ref('/'), {
       [`partyRooms/${id}`]: { host: uid, phase: 'lobby' },
-      [`partySeats/${id}/0`]: { uid, name }
+      [`partySeats/${id}/0`]: player
     });
+    await withAvatar(createWith, styled, member);
   } else {
     const state = await read(`partyRooms/${id}`);
     if (!state) throw new Error('部屋が見つかりません。招待リンクを確認してください。');
@@ -116,9 +128,18 @@ async function enter(create) {
       let joined = false;
       for (let seat = 0; seat < 6 && !joined; seat++) {
         if (seats[seat]) continue;
-        const result = await api.runTransaction(ref(`partySeats/${id}/${seat}`),
-          current => current === null ? { uid, name } : undefined, { applyLocally: false });
-        joined = result.committed || result.snapshot.val()?.uid === uid;
+        const seatRef = ref(`partySeats/${id}/${seat}`);
+        const occupy = player => api.runTransaction(seatRef,
+          current => current === null ? player : undefined, { applyLocally: false });
+        try {
+          const result = await withAvatar(occupy, styled, member);
+          joined = result.committed || result.snapshot.val()?.uid === uid;
+        } catch (error) {
+          if (!denied(error)) throw error;
+          const occupant = await read(`partySeats/${id}/${seat}`);
+          if (!occupant) throw error;
+          joined = occupant.uid === uid;
+        }
       }
       if (!joined) throw new Error('この部屋は満員です。');
     }
@@ -145,6 +166,16 @@ async function enter(create) {
       render();
     })
   ];
+}
+
+async function withAvatar(writeMember, styled, standard) {
+  try {
+    return await writeMember(styled);
+  } catch (error) {
+    if (!denied(error)) throw error;
+    // A room can still be played while its project uses the original rules.
+    return writeMember(standard);
+  }
 }
 
 function reconnectedError(error) {
@@ -338,8 +369,20 @@ function render() {
   const cursor = focused ? document.activeElement.selectionStart : null;
   $('room-title').textContent = meta.phase === 'lobby' ? '友達を待っています' : 'みんなで対戦中';
   const scores = totals();
-  $('members').replaceChildren(...people().map(player =>
-    element('li', `${player.name}${player.uid === meta.host ? '・部屋主' : ''}${player.uid === uid ? '（自分）' : ''} · ${scores[player.uid] ?? 0}点`)));
+  const players = people();
+  $('members').replaceChildren(...players.map(player => {
+    const item = element('li');
+    const portrait = table?.portraits.get(avatarProfile(player.avatar ?? (player.uid === uid ? avatar : undefined))[1]);
+    if (portrait) {
+      const image = element('img');
+      image.alt = '';
+      image.src = portrait;
+      item.append(image);
+    }
+    item.append(document.createTextNode(`${player.name}${player.uid === meta.host ? '・部屋主' : ''}${player.uid === uid ? '（自分）' : ''} · ${scores[player.uid] ?? 0}点`));
+    return item;
+  }));
+  renderTable(players);
   body.replaceChildren();
   if (meta.round) renderRound(body, meta.round);
   else if (host()) {
@@ -353,6 +396,25 @@ function render() {
   }
 }
 
+function renderTable(players) {
+  if (!table) return;
+  const round = meta.round;
+  const result = round && votes ? scoreRound(round, votes) : null;
+  const cards = round ? Object.entries(round.roster).map(([id, name]) => ({
+    name,
+    answered: Boolean(signals.ready?.[id]) || Boolean(votes && Object.hasOwn(votes, id)),
+    answer: round.game === 'rps' ? hands[votes?.[id]]?.split(' ').at(-1) : votes?.[id],
+    winner: result?.winners.includes(id)
+  })) : [];
+  table.update({
+    uid,
+    players: players.map(player => ({ ...player, avatar: player.avatar ?? (player.uid === uid ? avatar : 'cat') })),
+    cards,
+    reveal: result ? round.id : undefined,
+    note: round?.prompt ?? (round ? games[round.game].title : '')
+  });
+}
+
 function showHome() {
   [...unsubscribeRoom, ...unsubscribeRound].forEach(stop => stop());
   unsubscribeRoom = [];
@@ -362,6 +424,7 @@ function showHome() {
   signals = {};
   votes = undefined;
   draft = '';
+  table?.update(null);
   $('room').hidden = true;
   $('home').hidden = false;
   $('code').value = '';
@@ -385,6 +448,32 @@ async function leave() {
 }
 
 $('catalog').replaceWith(catalog());
+const avatarButtons = new Map(cast.map(([label, id]) => {
+  const choice = element('button', label);
+  choice.type = 'button';
+  choice.setAttribute('aria-pressed', String(avatar === id));
+  choice.addEventListener('click', () => {
+    avatar = id;
+    for (const [key, option] of avatarButtons) option.setAttribute('aria-pressed', String(key === id));
+    try {
+      localStorage.setItem('party-avatar', id);
+    } catch {
+      // The selection can still be used to enter a room.
+    }
+  });
+  $('avatar-choices').append(choice);
+  return [id, choice];
+}));
+createTable($('game-table')).then(scene => {
+  table = scene;
+  for (const [id, choice] of avatarButtons) {
+    const img = element('img');
+    img.alt = '';
+    img.src = scene.portraits.get(id);
+    choice.prepend(img);
+  }
+  render();
+}).catch(error => console.info('3D table unavailable', error));
 $('code').value = inviteCode;
 $('create').disabled = $('join').disabled = true;
 $('entry').addEventListener('submit', event => {
