@@ -94,6 +94,24 @@
             ".write": "auth != null && root.child('partyRooms').child($room).child('phase').val() === 'play' && root.child('partyRooms').child($room).child('round').child('id').val() === $round && root.child('partyRooms').child($room).child('round').child('game').val() === 'meter' && root.child('partyRooms').child($room).child('round').child('author').val() === auth.uid && !data.exists() && newData.exists()",
             ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 64"
           },
+          "stamps": {
+            "$seat": {
+              ".write": "auth != null && $seat.matches(/^[0-5]$/) && root.child('partySeats').child($room).child($seat).child('uid').val() === auth.uid && root.child('partyRooms').child($room).child('round').child('id').val() === $round && (root.child('partyRooms').child($room).child('phase').val() === 'play' || root.child('partyRooms').child($room).child('phase').val() === 'result') && root.child('partyRooms').child($room).child('round').child('roster').child(auth.uid).exists() && newData.child('uid').val() === auth.uid && newData.child('at').val() === now && (!data.exists() || data.child('uid').val() !== auth.uid || data.child('at').val() <= now - 900)",
+              ".validate": "newData.hasChildren(['uid','kind','at'])",
+              "uid": {
+                ".validate": "newData.val() === auth.uid"
+              },
+              "kind": {
+                ".validate": "newData.isString() && newData.val().matches(/^(yes|no|poop|laugh|wow|clap|spark|think)$/)"
+              },
+              "at": {
+                ".validate": "newData.isNumber() && newData.val() === now"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
           "$other": {
             ".validate": false
           }
