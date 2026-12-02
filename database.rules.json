@@ -19,7 +19,7 @@
           }
         },
         "round": {
-          ".validate": "newData.hasChildren(['id','game','roster']) && (newData.child('game').val() === 'rps' || newData.child('prompt').exists()) && (newData.child('game').val() !== 'meter' || (newData.child('author').isString() && newData.child('roster').child(newData.child('author').val()).exists()))",
+          ".validate": "newData.hasChildren(['id','game','roster']) && (newData.child('game').val() === 'rps' || newData.child('prompt').exists()) && ((newData.child('game').val() === 'meter' && ((newData.child('author').isString() && newData.child('roster').child(newData.child('author').val()).exists()) || (newData.child('meter').child('hint').exists() && !newData.child('author').exists()))) || (newData.child('game').val() !== 'meter' && !newData.child('meter').exists()))",
           "id": {
             ".validate": "newData.isString() && newData.val().matches(/^[0-9a-f]{20}$/)"
           },
@@ -35,6 +35,26 @@
           "roster": {
             "$uid": {
               ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16"
+            }
+          },
+          "meter": {
+            ".validate": "newData.hasChildren(['number','length']) && newData.child('number').val() <= newData.child('length').val() && (!newData.child('hint').exists() || (newData.child('length').val() === 4 && !newData.parent().child('author').exists()))",
+            "number": {
+              ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 6"
+            },
+            "length": {
+              ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 3 && newData.val() <= 6"
+            },
+            "hint": {
+              ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() < 20"
+            },
+            "scores": {
+              "$uid": {
+                ".validate": "newData.parent().parent().parent().child('roster').child($uid).exists() && newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 18"
+              }
+            },
+            "$other": {
+              ".validate": false
             }
           },
           "$other": {
@@ -125,7 +145,7 @@
           ".write": "auth != null && root.child('partyRooms').child($room).child('host').val() === auth.uid && !newData.exists()",
           "$uid": {
             ".write": "auth != null && auth.uid === $uid && root.child('partyRooms').child($room).child('phase').val() === 'play' && root.child('partyRooms').child($room).child('round').child('id').val() === $round && root.child('partyRooms').child($room).child('round').child('roster').child($uid).exists() && !data.exists() && newData.exists() && newData.parent().parent().parent().parent().child('partySignals').child($room).child($round).child('ready').child($uid).val() === true",
-            ".validate": "(root.child('partyRooms').child($room).child('round').child('game').val() === 'match' && newData.isString() && newData.val().length > 0 && newData.val().length <= 48) || (root.child('partyRooms').child($room).child('round').child('game').val() === 'rps' && (newData.val() === 'rock' || newData.val() === 'scissors' || newData.val() === 'paper')) || (root.child('partyRooms').child($room).child('round').child('game').val() === 'meter' && newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 10 && newData.parent().parent().parent().parent().child('partySignals').child($room).child($round).child('clue').exists())"
+            ".validate": "(root.child('partyRooms').child($room).child('round').child('game').val() === 'match' && newData.isString() && newData.val().length > 0 && newData.val().length <= 48) || (root.child('partyRooms').child($room).child('round').child('game').val() === 'rps' && (newData.val() === 'rock' || newData.val() === 'scissors' || newData.val() === 'paper')) || (root.child('partyRooms').child($room).child('round').child('game').val() === 'meter' && newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 10 && (newData.parent().parent().parent().parent().child('partySignals').child($room).child($round).child('clue').exists() || root.child('partyRooms').child($room).child('round').child('meter').child('hint').exists()))"
           }
         }
       }
