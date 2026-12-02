@@ -18,6 +18,7 @@ function element(tag, text = '', className = '') {
 function button(label, action, primary = false) {
   const node = element('button', label, primary ? 'primary' : '');
   node.type = 'button';
+  node.disabled = busy;
   node.addEventListener('click', () => run(action));
   return node;
 }
@@ -41,6 +42,7 @@ async function run(action) {
       : error.message || '通信に失敗しました。もう一度お試しください。');
   } finally {
     busy = false;
+    render();
   }
 }
 
@@ -49,7 +51,7 @@ function catalog(interactive = false) {
   for (const [key, game] of Object.entries(games)) {
     const tile = interactive ? button('', () => startRound(key)) : element('article');
     tile.className = 'game';
-    if (interactive) tile.disabled = people().length < 2;
+    if (interactive) tile.disabled = busy || people().length < 2;
     const icon = element('span', game.icon, `icon ${game.tone}`);
     icon.setAttribute('aria-hidden', 'true');
     if (interactive) {
@@ -242,6 +244,7 @@ function textForm(label, limit, action) {
   const caption = element('label', label);
   caption.htmlFor = input.id;
   const send = element('button', '送信する', 'primary');
+  send.disabled = busy;
   form.append(caption, input, send);
   form.addEventListener('submit', event => {
     event.preventDefault();
@@ -322,7 +325,7 @@ function renderRound(body, round) {
   if (host()) {
     const actions = element('div', '', 'actions');
     const reveal = button('結果を公開する', () => write(`${metaPath()}/phase`, 'result'), true);
-    reveal.disabled = ready.length !== ids.length;
+    reveal.disabled = busy || ready.length !== ids.length;
     actions.append(reveal, button('ラウンドを中止', goLobby));
     panel.append(actions);
   }
