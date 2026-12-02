@@ -1,0 +1,419 @@
+import config from './firebase-config.mjs';
+import { games, hands, scoreRound } from './games.mjs';
+
+const $ = id => document.getElementById(id);
+const codePattern = /^[0-9a-f]{22}$/;
+const inviteCode = new URL(location.href).searchParams.get('room') ?? '';
+let api, db, uid, roomId, meta, members = {}, signals = {}, votes;
+let unsubscribeRoom = [], unsubscribeRound = [], watchedRound, busy = false, noticeTimer;
+let draft = '';
+
+function element(tag, text = '', className = '') {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  node.className = className;
+  return node;
+}
+
+function button(label, action, primary = false) {
+  const node = element('button', label, primary ? 'primary' : '');
+  node.type = 'button';
+  node.addEventListener('click', () => run(action));
+  return node;
+}
+
+function notify(message) {
+  $('notice').textContent = message;
+  $('notice').hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { $('notice').hidden = true; }, 6500);
+}
+
+async function run(action) {
+  if (busy) return;
+  busy = true;
+  try {
+    await action();
+  } catch (error) {
+    console.error(error);
+    notify(String(error.code ?? '').toLowerCase().includes('permission')
+      ? '操作が許可されませんでした。部屋の状態やFirebaseのルールを確認してください。'
+      : error.message || '通信に失敗しました。もう一度お試しください。');
+  } finally {
+    busy = false;
+  }
+}
+
+function catalog(interactive = false) {
+  const grid = element('div', '', 'games');
+  for (const [key, game] of Object.entries(games)) {
+    const tile = interactive ? button('', () => startRound(key)) : element('article');
+    tile.className = 'game';
+    if (interactive) tile.disabled = people().length < 2;
+    const icon = element('span', game.icon, `icon ${game.tone}`);
+    icon.setAttribute('aria-hidden', 'true');
+    if (interactive) {
+      const title = element('span', game.title, 'game-title');
+      const description = element('span', game.description, 'game-description');
+      tile.append(icon, title, description);
+    } else {
+      tile.append(icon, element('h3', game.title), element('p', game.description));
+    }
+    grid.append(tile);
+  }
+  return grid;
+}
+
+function randomHex(length) {
+  return Array.from(crypto.getRandomValues(new Uint8Array(length)), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+const metaPath = () => `partyRooms/${roomId}`;
+const memberPath = () => `partySeats/${roomId}`;
+const signalPath = round => `partySignals/${roomId}/${round.id}`;
+const ballotPath = round => `partyBallots/${roomId}/${round.id}`;
+const ref = path => api.ref(db, path);
+const read = async path => (await api.get(ref(path))).val();
+const write = (path, value) => api.set(ref(path), value);
+const host = () => meta?.host === uid;
+function totals() {
+  const scores = { ...meta.scores };
+  if (meta.phase === 'result' && votes) {
+    for (const id of scoreRound(meta.round, votes).winners) scores[id] = (scores[id] ?? 0) + 1;
+  }
+  return scores;
+}
+const people = () => [...new Map(Object.values(members).filter(Boolean).map(player => [player.uid, player])).values()];
+const invitation = () => {
+  const url = new URL(location.href);
+  url.search = '';
+  url.searchParams.set('room', roomId);
+  url.hash = '';
+  return url.href;
+};
+
+async function enter(create) {
+  if (!uid) throw new Error('接続の準備がまだできていません。');
+  const name = $('nickname').value.trim();
+  if (!name) throw new Error('ニックネームを入力してください。');
+  const id = create ? randomHex(11) : $('code').value.trim().toLowerCase();
+  if (!codePattern.test(id)) throw new Error('招待コードを確認してください。');
+
+  if (create) {
+    await api.update(ref(''), {
+      [`partyRooms/${id}`]: { host: uid, phase: 'lobby' },
+      [`partySeats/${id}/0`]: { uid, name }
+    });
+  } else {
+    const state = await read(`partyRooms/${id}`);
+    if (!state) throw new Error('部屋が見つかりません。招待リンクを確認してください。');
+    const seats = await read(`partySeats/${id}`) ?? {};
+    const seated = Object.values(seats).some(player => player?.uid === uid);
+    if (!seated) {
+      if (state.phase !== 'lobby') throw new Error('プレイ中です。ロビーに戻ってから参加してください。');
+      let joined = false;
+      for (let seat = 0; seat < 6 && !joined; seat++) {
+        if (seats[seat]) continue;
+        const result = await api.runTransaction(ref(`partySeats/${id}/${seat}`),
+          current => current === null ? { uid, name } : undefined, { applyLocally: false });
+        joined = result.committed || result.snapshot.val()?.uid === uid;
+      }
+      if (!joined) throw new Error('この部屋は満員です。');
+    }
+  }
+
+  roomId = id;
+  $('room').hidden = false;
+  $('home').hidden = true;
+  $('invite-url').textContent = invitation();
+  history.replaceState(null, '', invitation());
+  unsubscribeRoom = [
+    api.onValue(ref(metaPath()), snapshot => {
+      meta = snapshot.val();
+      if (!meta) {
+        showHome();
+        notify('部屋が閉じられました。');
+        return;
+      }
+      watchRound(meta.round);
+      render();
+    }, reconnectedError),
+    api.onValue(ref(memberPath()), snapshot => {
+      members = snapshot.val() ?? {};
+      render();
+    }, reconnectedError)
+  ];
+}
+
+function reconnectedError(error) {
+  console.error(error);
+  notify('部屋のデータを読み込めませんでした。');
+}
+
+function watchRound(round) {
+  const key = round ? `${round.id}/${meta.phase}` : undefined;
+  if (watchedRound === key) return;
+  unsubscribeRound.forEach(stop => stop());
+  unsubscribeRound = [];
+  if (watchedRound?.split('/')[0] !== round?.id) draft = '';
+  watchedRound = key;
+  signals = {};
+  votes = undefined;
+  if (!round) return;
+  unsubscribeRound.push(api.onValue(ref(signalPath(round)), snapshot => {
+    signals = snapshot.val() ?? {};
+    render();
+  }, reconnectedError));
+  if (meta.phase === 'result' && Object.hasOwn(round.roster, uid)) {
+    unsubscribeRound.push(api.onValue(ref(ballotPath(round)), snapshot => {
+      votes = snapshot.val() ?? {};
+      render();
+    }, reconnectedError));
+  }
+}
+
+async function startRound(game) {
+  if (!host() || !['lobby', 'result'].includes(meta.phase)) return;
+  const roster = Object.fromEntries(people().map(player => [player.uid, player.name]));
+  const ids = Object.keys(roster);
+  if (ids.length < 2) throw new Error('２人以上でスタートできます。');
+  const round = { id: randomHex(10), game, roster };
+  const prompts = games[game].prompts;
+  if (prompts) {
+    const options = prompts.filter(prompt => prompt !== meta.round?.prompt);
+    round.prompt = options[crypto.getRandomValues(new Uint32Array(1))[0] % options.length];
+  }
+  if (game === 'meter') {
+    const previous = meta.round?.author;
+    round.author = ids[(ids.indexOf(previous) + 1) % ids.length];
+  }
+  const previousRound = meta.round;
+  await api.update(ref(metaPath()), { phase: 'play', round, scores: totals() });
+  if (previousRound) await clearRound(previousRound);
+}
+
+async function clearRound(round) {
+  await api.update(ref(''), { [signalPath(round)]: null, [ballotPath(round)]: null });
+}
+
+async function goLobby() {
+  if (!host()) return;
+  const previousRound = meta.round;
+  await api.update(ref(metaPath()), { phase: 'lobby', round: null, scores: totals() });
+  if (previousRound) await clearRound(previousRound);
+}
+
+async function submit(round, value, clue) {
+  if (meta?.round?.id !== round.id || meta.phase !== 'play') throw new Error('ラウンドが切り替わりました。');
+  const changes = {
+    [`${ballotPath(round)}/${uid}`]: value,
+    [`${signalPath(round)}/ready/${uid}`]: true
+  };
+  if (clue) changes[`${signalPath(round)}/clue`] = clue;
+  await api.update(ref(''), changes);
+  draft = '';
+}
+
+function textForm(label, limit, action) {
+  const form = element('form');
+  const input = element('input');
+  input.id = 'round-input';
+  input.required = true;
+  input.maxLength = limit;
+  input.autocomplete = 'off';
+  input.value = draft;
+  input.addEventListener('input', () => { draft = input.value; });
+  const caption = element('label', label);
+  caption.htmlFor = input.id;
+  const send = element('button', '送信する', 'primary');
+  form.append(caption, input, send);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (text) run(() => action(text));
+    else notify('内容を入力してください。');
+  });
+  return form;
+}
+
+function meterTarget(round) {
+  const key = `party-target-${round.id}`;
+  const existing = sessionStorage.getItem(key);
+  if (existing) return Number(existing);
+  const target = 1 + crypto.getRandomValues(new Uint32Array(1))[0] % 10;
+  sessionStorage.setItem(key, String(target));
+  return target;
+}
+
+function renderRound(body, round) {
+  const game = games[round.game];
+  if (!game) return;
+  const ids = Object.keys(round.roster);
+  const ready = ids.filter(id => signals.ready?.[id]);
+  const panel = element('section', '', 'panel round');
+  panel.append(element('h2', game.title));
+  if (round.prompt) panel.append(element('h3', round.prompt));
+  body.append(panel);
+  if (meta.phase === 'result') {
+    if (!votes) {
+      const message = Object.hasOwn(round.roster, uid) ? '結果を読み込み中…' : '次のラウンドから参加できます。';
+      panel.append(element('p', message));
+      return;
+    }
+    const result = scoreRound(round, votes);
+    panel.append(element('p', result.summary));
+    if (signals.clue) panel.append(element('p', `ヒント：${signals.clue}`, 'muted'));
+    const list = element('ul', '', 'results');
+    for (const id of ids) {
+      const answer = round.game === 'rps' ? hands[votes[id]] : votes[id];
+      list.append(element('li', `${round.roster[id]}　${answer ?? '未回答'}${result.winners.includes(id) ? '　＋１点' : ''}`));
+    }
+    panel.append(list);
+    if (host()) {
+      const actions = element('div', '', 'actions');
+      actions.append(button('もう一度遊ぶ', () => startRound(round.game), true), button('ゲームを選び直す', goLobby));
+      panel.append(actions);
+    } else panel.append(element('p', '部屋主が次のゲームを選ぶまでお待ちください。', 'muted'));
+    return;
+  }
+
+  const active = Object.hasOwn(round.roster, uid);
+  panel.append(element('p', `回答済み ${ready.length} / ${ids.length} 人`, 'muted'));
+  if (round.game === 'meter') {
+    panel.append(element('p', '１＝低い、10＝高い。予想の中央値が正解から１以内なら全員に１点。', 'muted'));
+    if (signals.clue) panel.append(element('h3', `ヒント：${signals.clue}`));
+  }
+
+  if (!active) panel.append(element('p', '次のラウンドから参加できます。'));
+  else if (signals.ready?.[uid]) panel.append(element('p', '送信済みです。全員がそろうまでお待ちください。'));
+  else if (round.game === 'match') panel.append(textForm('あなたの答え', 48, text => submit(round, text)));
+  else if (round.game === 'meter' && uid === round.author) {
+    const target = meterTarget(round);
+    panel.append(element('h3', `あなたの秘密の目盛りは ${target}`),
+      textForm('数字を使わず、お題に合うたとえを入力', 64, clue => {
+        if (/\d/u.test(clue.normalize('NFKC'))) throw new Error('ヒントは数字を使わずに入力してください。');
+        return submit(round, target, clue);
+      }));
+  } else if (round.game === 'meter' && !signals.clue) {
+    panel.append(element('p', `${round.roster[round.author]}さんがヒントを考えています。`));
+  } else {
+    const choices = element('div', '', 'choices');
+    const options = round.game === 'rps' ? Object.entries(hands) : Array.from({ length: 10 }, (_, index) => [index + 1, String(index + 1)]);
+    for (const [value, label] of options) choices.append(button(label, () => submit(round, value)));
+    panel.append(choices);
+  }
+
+  if (host()) {
+    const actions = element('div', '', 'actions');
+    const reveal = button('結果を公開する', () => write(`${metaPath()}/phase`, 'result'), true);
+    reveal.disabled = ready.length !== ids.length;
+    actions.append(reveal, button('ラウンドを中止', goLobby));
+    panel.append(actions);
+  }
+}
+
+function render() {
+  if (!roomId || !meta) return;
+  const body = $('room-body');
+  const focused = document.activeElement?.id === 'round-input';
+  const cursor = focused ? document.activeElement.selectionStart : null;
+  $('room-title').textContent = meta.phase === 'lobby' ? '友達を待っています' : 'みんなで対戦中';
+  const scores = totals();
+  $('members').replaceChildren(...people().map(player =>
+    element('li', `${player.name}${player.uid === meta.host ? '・部屋主' : ''}${player.uid === uid ? '（自分）' : ''} · ${scores[player.uid] ?? 0}点`)));
+  body.replaceChildren();
+  if (meta.round) renderRound(body, meta.round);
+  else if (host()) {
+    body.append(element('h2', 'ゲームを選ぶ'));
+    if (people().length < 2) body.append(element('p', '招待リンクを送って、２人以上で始めましょう。', 'muted'));
+    body.append(catalog(true));
+  } else body.append(element('p', '部屋主がゲームを選ぶまでお待ちください。', 'panel'));
+  if (focused && $('round-input')) {
+    $('round-input').focus();
+    $('round-input').setSelectionRange(cursor, cursor);
+  }
+}
+
+function showHome() {
+  [...unsubscribeRoom, ...unsubscribeRound].forEach(stop => stop());
+  unsubscribeRoom = [];
+  unsubscribeRound = [];
+  roomId = meta = watchedRound = undefined;
+  members = {};
+  signals = {};
+  votes = undefined;
+  draft = '';
+  $('room').hidden = true;
+  $('home').hidden = false;
+  $('code').value = '';
+  history.replaceState(null, '', location.pathname);
+}
+
+async function leave() {
+  if (!roomId) return;
+  if (host()) {
+    const changes = { [metaPath()]: null, [memberPath()]: null };
+    if (meta.round) {
+      changes[signalPath(meta.round)] = null;
+      changes[ballotPath(meta.round)] = null;
+    }
+    await api.update(ref(''), changes);
+  } else {
+    const seat = Object.entries(members).find(([, player]) => player?.uid === uid);
+    if (seat) await write(`${memberPath()}/${seat[0]}`, null);
+  }
+  showHome();
+}
+
+$('catalog').replaceWith(catalog());
+$('code').value = inviteCode;
+$('create').disabled = $('join').disabled = true;
+$('entry').addEventListener('submit', event => {
+  event.preventDefault();
+  run(() => enter(false));
+});
+$('create').addEventListener('click', () => {
+  if ($('entry').reportValidity()) run(() => enter(true));
+});
+$('invite').addEventListener('click', () => run(async () => {
+  try {
+    await navigator.clipboard.writeText(invitation());
+    notify('招待リンクをコピーしました。');
+  } catch {
+    $('invite-url').closest('details').open = true;
+    notify('表示されたリンクをコピーしてください。');
+  }
+}));
+$('leave').addEventListener('click', () => run(leave));
+
+async function connect() {
+  if (!config.apiKey || !config.databaseURL || !config.projectId || !config.appId) {
+    $('connection').textContent = 'オンライン設定待ち';
+    notify('オンラインで遊ぶにはFirebaseの接続設定が必要です。');
+    return;
+  }
+  try {
+    const [app, auth, database] = await Promise.all([
+      import('https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js'),
+      import('https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js'),
+      import('https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js')
+    ]);
+    const instance = app.initializeApp(config);
+    const authentication = auth.getAuth(instance);
+    await authentication.authStateReady();
+    uid = (authentication.currentUser ?? (await auth.signInAnonymously(authentication)).user).uid;
+    api = database;
+    db = api.getDatabase(instance);
+    api.onValue(ref('.info/connected'), snapshot => {
+      const online = snapshot.val() === true;
+      $('create').disabled = $('join').disabled = !online;
+      $('connection').textContent = online ? 'オンライン' : '再接続中';
+    });
+  } catch (error) {
+    console.error(error);
+    $('connection').textContent = '接続できません';
+    notify('Firebaseに接続できません。接続設定と匿名認証を確認してください。');
+  }
+}
+
+connect();

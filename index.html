@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#171526">
+  <meta name="description" content="友達を招待して遊べるオンラインミニゲーム。">
+  <title>よなよな遊び場</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="./"><span aria-hidden="true">✦</span> よなよな遊び場</a>
+    <p id="connection" role="status" class="status">接続を準備中</p>
+  </header>
+  <main>
+    <section id="home">
+      <div class="hero">
+        <div class="hero-copy">
+          <h1>今夜、なにして<br><em>遊ぶ？</em></h1>
+          <p>友達を誘って、ひと部屋で３つのミニゲーム。</p>
+        </div>
+        <div class="art" aria-hidden="true"><span>✦</span><span>✊</span><span>💬</span><span>🎯</span><span>✧</span></div>
+      </div>
+      <form id="entry" class="panel entry">
+        <div>
+          <label for="nickname">ニックネーム</label>
+          <input id="nickname" required maxlength="16" autocomplete="nickname" placeholder="例：はちわれ">
+        </div>
+        <button class="primary" id="create" type="button">部屋をつくる</button>
+        <div class="join">
+          <label for="code">招待コード</label>
+          <div>
+            <input id="code" maxlength="22" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="招待コードを貼り付け">
+            <button id="join">参加する</button>
+          </div>
+        </div>
+      </form>
+      <h2>遊べるゲーム</h2>
+      <div class="games" id="catalog"></div>
+    </section>
+    <section id="room" hidden aria-label="ゲームルーム">
+      <div class="room-header">
+        <div><p class="eyebrow">ゲームルーム</p><h1 id="room-title">友達を待っています</h1></div>
+        <div class="actions"><button id="invite">招待リンクをコピー</button><button id="leave">退出</button></div>
+      </div>
+      <details class="invite-details"><summary>招待情報を表示</summary><output id="invite-url"></output></details>
+      <section class="panel players" aria-labelledby="players-title">
+        <h2 id="players-title">メンバー</h2>
+        <ul id="members" class="members"></ul>
+      </section>
+      <div id="room-body"></div>
+    </section>
+    <p id="notice" class="notice" role="status" hidden></p>
+  </main>
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>
