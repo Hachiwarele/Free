@@ -99,3 +99,16 @@ summary { cursor: pointer; }
 #issued-code div { display: flex; align-items: center; gap: 9px; white-space: nowrap; }
 #issued-code p { font-size: .85rem; }
 #room-code { color: var(--accent); font-size: 1.3rem; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: .12em; user-select: all; }
+#stamp-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; margin-bottom:14px; }
+#stamp-title { margin:0; font-size:.9rem; color:var(--dim); }
+#stamp-choices { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:5px; width:min(100%,380px); }
+#stamp-choices button { padding:1px; min-height:42px; font-size:clamp(1.05rem,3.5vw,1.45rem); border-radius:8px; background:#353c5b; }
+#stamp-choices button:hover:not([aria-disabled="true"]) { background:#505978; }
+#stamp-choices button[aria-disabled="true"] { opacity:.55; cursor:default; }
+#stamp-feed { display:flex; flex-wrap:wrap; gap:5px; margin:0; padding:0; list-style:none; }
+#stamp-feed li { padding:2px 7px; border-radius:7px; background:#383f5e; font-size:.84rem; overflow-wrap:anywhere; }
+.table-stamps { position:absolute; inset:0; pointer-events:none; z-index:1; }
+.table-stamp { position:absolute; translate:-50% -100%; display:grid; place-items:center; width:clamp(30px,7vw,46px); aspect-ratio:1; border-radius:50%; background:#fff1d4; box-shadow:0 3px #25294480; font-size:clamp(1.05rem,4vw,1.55rem); animation:stamp-pop 180ms ease-out both; }
+@keyframes stamp-pop { from { transform:scale(.56); opacity:.35; } to { transform:scale(1); opacity:1; } }
+@media (max-width:420px) { #stamp-choices { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+@media (prefers-reduced-motion:reduce) { .table-stamp { animation:none; } }

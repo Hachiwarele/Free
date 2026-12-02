@@ -1,11 +1,17 @@
 import config from './firebase-config.mjs';
 import { games, hands, scoreRound } from './games.mjs';
-import { avatarProfile, cast, createTable } from './table.mjs';
+import { avatarProfile, cast, createTable } from './table.mjs?v=stamps';
 
 const $ = id => document.getElementById(id);
 const codePattern = /^[0-9a-f]{22}$/;
 const shortCodePattern = /^[0-9]{4}$/;
 const codeDuration = 10 * 60 * 1000;
+const stampDuration = 2500;
+const stampCooldown = 1000;
+const stampTypes = {
+  yes: ['🙆', 'オッケー'], no: ['🙅‍♀️', 'だめ'], poop: ['💩', 'うんち'], laugh: ['😂', '爆笑'],
+  wow: ['😮', 'びっくり'], clap: ['👏', '拍手'], spark: ['🎉', 'お祝い'], think: ['🤔', '考え中']
+};
 const inviteCode = new URL(location.href).searchParams.get('room') ?? '';
 let api, db, uid, roomId, meta, members = {}, signals = {}, votes;
 let unsubscribeRoom = [], unsubscribeRound = [], watchedRound, busy = false, noticeTimer;
@@ -13,6 +19,7 @@ let draft = '';
 let serverOffset = 0;
 let codeTimer;
 let issuingCode = false;
+let online = false, roundStamps = {}, stampPending, nextStampAt = 0, stampTimer, stampFeedKey;
 let table;
 let avatar = 'cat';
 try {
@@ -263,15 +270,22 @@ function watchRound(round) {
   if (watchedRound === key) return;
   unsubscribeRound.forEach(stop => stop());
   unsubscribeRound = [];
-  if (watchedRound?.split('/')[0] !== round?.id) draft = '';
+  if (watchedRound?.split('/')[0] !== round?.id) {
+    draft = '';
+    signals = {};
+    roundStamps = {};
+  }
   watchedRound = key;
-  signals = {};
   votes = undefined;
   if (!round) return;
   const id = roomId;
   unsubscribeRound.push(watchScoped(signalPath(round), snapshot => {
-    signals = snapshot.val() ?? {};
-    render();
+    const { stamps, ...progress } = snapshot.val() ?? {};
+    const changed = JSON.stringify(progress) !== JSON.stringify(signals);
+    signals = progress;
+    roundStamps = stamps ?? {};
+    if (changed) render();
+    else renderStamps();
   }));
   if (meta.phase === 'result' && Object.hasOwn(round.roster, uid)) {
     read(ballotPath(round)).then(result => {
@@ -447,6 +461,7 @@ function render() {
     return item;
   }));
   renderTable(players);
+  renderStamps();
   body.replaceChildren();
   if (meta.round) renderRound(body, meta.round);
   else if (host()) {
@@ -457,6 +472,75 @@ function render() {
   if (focused && $('round-input')) {
     $('round-input').focus();
     $('round-input').setSelectionRange(cursor, cursor);
+  }
+}
+
+function playerStampSeat() {
+  if (!meta?.round || !Object.hasOwn(meta.round.roster, uid)) return undefined;
+  return Object.keys(members).find(seat => members[seat]?.uid === uid);
+}
+
+function renderStamps() {
+  clearTimeout(stampTimer);
+  const tools = $('stamp-tools');
+  const active = Boolean(roomId && meta?.round);
+  tools.hidden = !active;
+  if (!active) {
+    $('stamp-feed').replaceChildren();
+    stampFeedKey = undefined;
+    table?.updateStamps([], uid);
+    return;
+  }
+
+  const now = serverNow();
+  const displayed = Object.entries(roundStamps).flatMap(([seat, stamp]) => {
+    const member = members[seat];
+    if (!stamp || !member || member.uid !== stamp.uid || !Object.hasOwn(stampTypes, stamp.kind) ||
+        !Number.isFinite(stamp.at) || stamp.at + stampDuration <= now) return [];
+    const [emoji, label] = stampTypes[stamp.kind];
+    return [{ uid: stamp.uid, name: member.name, emoji, label, at: stamp.at }];
+  }).sort((first, second) => first.at - second.at);
+  const feedKey = JSON.stringify(displayed);
+  if (feedKey !== stampFeedKey) {
+    $('stamp-feed').replaceChildren(...displayed.map(stamp => {
+      const item = element('li', `${stamp.name} ${stamp.emoji}`);
+      item.setAttribute('aria-label', `${stamp.name}：${stamp.label}`);
+      return item;
+    }));
+    stampFeedKey = feedKey;
+  }
+  table?.updateStamps(displayed, uid);
+
+  const seat = playerStampSeat();
+  const previous = roundStamps[seat];
+  const unlock = Math.max(nextStampAt, previous?.uid === uid ? previous.at + stampCooldown : 0);
+  $('stamp-choices').hidden = seat === undefined;
+  const allowed = online && seat !== undefined && !stampPending && unlock <= now;
+  for (const control of $('stamp-choices').children) control.setAttribute('aria-disabled', String(!allowed));
+
+  const nextUpdate = Math.min(unlock > now ? unlock : Infinity, ...displayed.map(stamp => stamp.at + stampDuration));
+  if (Number.isFinite(nextUpdate)) stampTimer = setTimeout(renderStamps, nextUpdate - now + 20);
+}
+
+async function sendStamp(kind) {
+  const seat = playerStampSeat();
+  const previous = roundStamps[seat];
+  if (!online || seat === undefined || stampPending || nextStampAt > serverNow() ||
+      (previous?.uid === uid && previous.at + stampCooldown > serverNow())) return;
+  const pending = {};
+  stampPending = pending;
+  nextStampAt = serverNow() + stampCooldown;
+  renderStamps();
+  try {
+    await write(`${signalPath(meta.round)}/stamps/${seat}`, { uid, kind, at: api.serverTimestamp() });
+  } catch (error) {
+    if (stampPending === pending && denied(error)) notify('スタンプを送れませんでした。少し待ってからお試しください。');
+    else if (stampPending === pending) notify('通信に失敗しました。スタンプを送り直してください。');
+  } finally {
+    if (stampPending === pending) {
+      stampPending = undefined;
+      renderStamps();
+    }
   }
 }
 
@@ -487,9 +571,13 @@ function showHome() {
   roomId = meta = watchedRound = undefined;
   members = {};
   signals = {};
+  roundStamps = {};
+  stampPending = undefined;
+  nextStampAt = 0;
   votes = undefined;
   draft = '';
   table?.update(null);
+  renderStamps();
   $('room').hidden = true;
   $('home').hidden = false;
   $('code').value = '';
@@ -513,6 +601,14 @@ async function leave() {
 }
 
 $('catalog').replaceWith(catalog());
+for (const [kind, [emoji, label]] of Object.entries(stampTypes)) {
+  const control = element('button', emoji);
+  control.type = 'button';
+  control.title = label;
+  control.setAttribute('aria-label', label);
+  control.addEventListener('click', () => sendStamp(kind));
+  $('stamp-choices').append(control);
+}
 const avatarButtons = new Map(cast.map(([label, id]) => {
   const choice = element('button', label);
   choice.type = 'button';
@@ -584,11 +680,13 @@ async function connect() {
     api.onValue(ref('.info/serverTimeOffset'), snapshot => {
       serverOffset = snapshot.val() ?? 0;
       if (roomId && meta) renderInviteCode();
+      renderStamps();
     });
     api.onValue(ref('.info/connected'), snapshot => {
-      const online = snapshot.val() === true;
+      online = snapshot.val() === true;
       $('create').disabled = $('join').disabled = !online;
       $('connection').textContent = online ? 'オンライン' : '再接続中';
+      renderStamps();
     });
   } catch (error) {
     console.error(error);

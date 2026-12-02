@@ -20,6 +20,7 @@ export async function createTable(stage) {
   const T = await import('https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js');
   const canvas = stage.querySelector('canvas');
   const nameplates = stage.querySelector('.table-names');
+  const stampLayer = stage.querySelector('.table-stamps');
   const note = stage.querySelector('.table-note');
   const renderer = new T.WebGLRenderer({canvas, antialias:true});
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
@@ -206,6 +207,26 @@ export async function createTable(stage) {
   const geometry = new T.PlaneGeometry(1, 1);
   const back = cardTexture('', '', false);
   let plates = [], cards = [], seatKey, cardKey, revealKey, tween, progress = 0;
+  const bubbles = new Map();
+  let viewer;
+
+  function positionStamps() {
+    for (const [id, { node }] of bubbles) {
+      const seat = plates.findIndex(plate => plate.uid === id);
+      if (revealKey && (seat >= 0 || id === viewer)) {
+        const position = id === viewer ? plates.length : seat;
+        node.style.left = (position + .5) * 100 / (plates.length + 1) + '%';
+        node.style.top = '96%';
+      } else if (id === viewer) {
+        node.style.left = '50%';
+        node.style.top = '96%';
+      } else if (seat >= 0) {
+        nameAnchor.copy(plates[seat].position).project(camera);
+        node.style.left = Math.max(9, Math.min(91, (nameAnchor.x * .5 + .5) * 100)) + '%';
+        node.style.top = `max(36px, calc(${(.5 - nameAnchor.y * .5) * 100}% - 20px))`;
+      }
+    }
+  }
 
   function draw() {
     camera.position.lerpVectors(seatedCamera, tableCamera, progress);
@@ -216,6 +237,7 @@ export async function createTable(stage) {
       name.style.left = (nameAnchor.x * .5 + .5) * 100 + '%';
       name.style.top = (.5 - nameAnchor.y * .5) * 100 + '%';
     }
+    positionStamps();
     const flip = Math.max(0, Math.min(1, (progress - .37) / .63));
     for (const { tile, front } of cards) {
       tile.position.y = 1.167 + Math.sin(flip * Math.PI) * .13;
@@ -252,7 +274,7 @@ export async function createTable(stage) {
       name.dataset.player = player.uid;
       nameplates.append(name);
       const height = ['rabbit', 'hedgehog'].includes(profile[1]) ? 2.04 : 1.9;
-      return { name, position: new T.Vector3(x, height, z) };
+      return { uid: player.uid, name, position: new T.Vector3(x, height, z) };
     });
     if (!self) return;
     const [, species, skin, shirt] = avatarProfile(self.avatar);
@@ -304,6 +326,29 @@ export async function createTable(stage) {
 
   return {
     portraits,
+    updateStamps(stamps, ownUid) {
+      viewer = ownUid;
+      const keep = new Set();
+      for (const stamp of stamps) {
+        if (stamp.uid !== viewer && !plates.some(plate => plate.uid === stamp.uid)) continue;
+        keep.add(stamp.uid);
+        const current = bubbles.get(stamp.uid);
+        if (current?.at === stamp.at && current.emoji === stamp.emoji) continue;
+        current?.node.remove();
+        const node = document.createElement('span');
+        node.className = 'table-stamp';
+        node.dataset.player = stamp.uid;
+        node.textContent = stamp.emoji;
+        stampLayer.append(node);
+        bubbles.set(stamp.uid, { node, at: stamp.at, emoji: stamp.emoji });
+      }
+      for (const [id, stamp] of bubbles) {
+        if (keep.has(id)) continue;
+        stamp.node.remove();
+        bubbles.delete(id);
+      }
+      positionStamps();
+    },
     update(view) {
       stage.hidden = !view;
       if (!view) {
