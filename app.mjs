@@ -330,7 +330,7 @@ async function startRound(game, continueMeter = false) {
         : crypto.getRandomValues(new Uint32Array(1))[0] % preparedHintCount;
       round.prompt = preparedHint(round).prompt;
     } else {
-      round.author = Object.keys(round.roster)[number - 1];
+      round.author = ids[number - 1];
     }
   }
   const previousRound = meta.round;
