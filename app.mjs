@@ -1,6 +1,6 @@
 import config from './firebase-config.mjs';
-import { games, hands, scoreRound } from './games.mjs';
-import { avatarProfile, cast, createTable } from './table.mjs?v=stamps';
+import { games, hands, meterSeriesScores, preparedHint, preparedHintCount, roundPoints, scoreRound } from './games.mjs?v=competitive-meter';
+import { avatarProfile, cast, createTable } from './table.mjs?v=competitive-meter';
 
 const $ = id => document.getElementById(id);
 const codePattern = /^[0-9a-f]{22}$/;
@@ -101,7 +101,9 @@ const host = () => meta?.host === uid;
 function totals() {
   const scores = { ...meta.scores };
   if (meta.phase === 'result' && votes) {
-    for (const id of scoreRound(meta.round, votes).winners) scores[id] = (scores[id] ?? 0) + 1;
+    for (const [id, points] of Object.entries(roundPoints(scoreRound(meta.round, votes)))) {
+      if (points) scores[id] = (scores[id] ?? 0) + points;
+    }
   }
   return scores;
 }
@@ -298,7 +300,7 @@ function watchRound(round) {
   }
 }
 
-async function startRound(game) {
+async function startRound(game, continueMeter = false) {
   if (!host() || !['lobby', 'result'].includes(meta.phase)) return;
   const roster = Object.fromEntries(people().map(player => [player.uid, player.name]));
   const ids = Object.keys(roster);
@@ -310,12 +312,36 @@ async function startRound(game) {
     round.prompt = options[crypto.getRandomValues(new Uint32Array(1))[0] % options.length];
   }
   if (game === 'meter') {
-    const previous = meta.round?.author;
-    round.author = ids[(ids.indexOf(previous) + 1) % ids.length];
+    const previous = continueMeter ? meta.round : null;
+    if (previous && (!votes || !previous.meter || !sameMeterPlayers(previous))) {
+      throw new Error('プレイヤーが変わりました。ゲームを選び直してください。');
+    }
+    const number = previous ? previous.meter.number + 1 : 1;
+    const length = ids.length === 2 ? 4 : ids.length;
+    if (number > length) return;
+    round.meter = { number, length };
+    if (previous) {
+      round.roster = previous.roster;
+      round.meter.scores = meterSeriesScores(previous, scoreRound(previous, votes));
+    }
+    if (ids.length === 2) {
+      round.meter.hint = previous
+        ? (previous.meter.hint + 7) % preparedHintCount
+        : crypto.getRandomValues(new Uint32Array(1))[0] % preparedHintCount;
+      round.prompt = preparedHint(round).prompt;
+    } else {
+      round.author = Object.keys(round.roster)[number - 1];
+    }
   }
   const previousRound = meta.round;
   await api.update(ref(metaPath()), { phase: 'play', round, scores: totals() });
   if (previousRound) await clearRound(previousRound);
+}
+
+function sameMeterPlayers(round) {
+  const current = people();
+  return Object.keys(round.roster).length === current.length &&
+    current.every(player => Object.hasOwn(round.roster, player.uid));
 }
 
 async function clearRound(round) {
@@ -379,6 +405,9 @@ function renderRound(body, round) {
   const ready = ids.filter(id => signals.ready?.[id]);
   const panel = element('section', '', 'panel round');
   panel.append(element('h2', game.title));
+  const auto = round.meter?.hint !== undefined;
+  const clue = auto ? preparedHint(round)?.clue : signals.clue;
+  if (round.meter) panel.append(element('p', `第${round.meter.number}問 / 全${round.meter.length}問`, 'muted'));
   if (round.prompt) panel.append(element('h3', round.prompt));
   body.append(panel);
   if (meta.phase === 'result') {
@@ -389,16 +418,42 @@ function renderRound(body, round) {
     }
     const result = scoreRound(round, votes);
     panel.append(element('p', result.summary));
-    if (signals.clue) panel.append(element('p', `ヒント：${signals.clue}`, 'muted'));
+    if (clue) panel.append(element('p', `ヒント：${clue}`, 'muted'));
+    const gains = roundPoints(result);
     const list = element('ul', '', 'results');
     for (const id of ids) {
       const answer = round.game === 'rps' ? hands[votes[id]] : votes[id];
-      list.append(element('li', `${round.roster[id]}　${answer ?? '未回答'}${result.winners.includes(id) ? '　＋１点' : ''}`));
+      const answerText = round.meter && id === round.author ? '出題者' : answer ?? '未回答';
+      const points = round.meter || gains[id] ? `　+${gains[id] ?? 0}点` : '';
+      list.append(element('li', `${round.roster[id]}　${answerText}${points}`, result.target && result.winners.includes(id) ? 'meter-exact' : ''));
     }
     panel.append(list);
+    const finished = round.meter?.number === round.meter?.length;
+    if (round.meter) {
+      const scores = meterSeriesScores(round, result);
+      const ordered = [...ids].sort((a, b) => scores[b] - scores[a]);
+      panel.append(element('h3', finished ? '最終結果' : 'ここまでの得点'));
+      if (finished) {
+        const top = ordered.filter(id => scores[id] === scores[ordered[0]]);
+        const names = top.map(id => round.roster[id]).join('、');
+        panel.append(element('p', top.length === 1 ? `${names}さんの勝ち！` : `${names}さんが同点！`, 'meter-exact'));
+      }
+      const standings = element('ul', '', 'results');
+      for (const id of ordered) standings.append(element('li', `${round.roster[id]}　${scores[id]}点`));
+      panel.append(standings);
+    }
     if (host()) {
       const actions = element('div', '', 'actions');
-      actions.append(button('もう一度遊ぶ', () => startRound(round.game), true), button('ゲームを選び直す', goLobby));
+      if (round.meter && !finished) {
+        const canContinue = sameMeterPlayers(round);
+        const next = button('次の問題へ', () => startRound(round.game, true), true);
+        next.disabled = busy || !canContinue;
+        if (!canContinue) panel.append(element('p', 'プレイヤーが変わりました。ゲームを選び直せます。', 'muted'));
+        actions.append(next);
+      } else {
+        actions.append(button('もう一度遊ぶ', () => startRound(round.game), true));
+      }
+      actions.append(button('ゲームを選び直す', goLobby));
       panel.append(actions);
     } else panel.append(element('p', '部屋主が次のゲームを選ぶまでお待ちください。', 'muted'));
     return;
@@ -407,8 +462,11 @@ function renderRound(body, round) {
   const active = Object.hasOwn(round.roster, uid);
   panel.append(element('p', `回答済み ${ready.length} / ${ids.length} 人`, 'muted'));
   if (round.game === 'meter') {
-    panel.append(element('p', '１＝低い、10＝高い。予想の中央値が正解から１以内なら全員に１点。', 'muted'));
-    if (signals.clue) panel.append(element('h3', `ヒント：${signals.clue}`));
+    const scoring = !round.meter ? '予想の中央値が正解から1以内なら全員に1点。'
+      : auto ? '共通ヒントから二人で予想。ぴったり3点、1違い2点、2違い1点。'
+        : 'ぴったり3点、1違い2点、2違い1点。出題者には予想した人の最高点が入ります。';
+    panel.append(element('p', `1＝低い、10＝高い。${scoring}`, 'muted'));
+    if (clue) panel.append(element('h3', `ヒント：${clue}`));
   }
 
   if (!active) panel.append(element('p', '次のラウンドから参加できます。'));
@@ -421,7 +479,7 @@ function renderRound(body, round) {
         if (/\d/u.test(clue.normalize('NFKC'))) throw new Error('ヒントは数字を使わずに入力してください。');
         return submit(round, target, clue);
       }));
-  } else if (round.game === 'meter' && !signals.clue) {
+  } else if (round.game === 'meter' && !clue) {
     panel.append(element('p', `${round.roster[round.author]}さんがヒントを考えています。`));
   } else {
     const choices = element('div', '', 'choices');
@@ -448,8 +506,9 @@ function render() {
   $('room-title').textContent = meta.phase === 'lobby' ? '友達を待っています' : 'みんなで対戦中';
   const scores = totals();
   const players = people();
+  const exact = meta.round?.meter && votes ? scoreRound(meta.round, votes).winners : [];
   $('members').replaceChildren(...players.map(player => {
-    const item = element('li');
+    const item = element('li', '', exact.includes(player.uid) ? 'perfect-seat' : '');
     const portrait = table?.portraits.get(avatarProfile(player.avatar ?? (player.uid === uid ? avatar : undefined))[1]);
     if (portrait) {
       const image = element('img');
@@ -548,7 +607,7 @@ function renderTable(players) {
   if (!table) return;
   const round = meta.round;
   const result = round && votes ? scoreRound(round, votes) : null;
-  const cards = round ? Object.entries(round.roster).map(([id, name]) => ({
+  const cards = round ? Object.entries(round.roster).filter(([id]) => !round.meter || id !== round.author).map(([id, name]) => ({
     name,
     answered: Boolean(signals.ready?.[id]) || Boolean(votes && Object.hasOwn(votes, id)),
     answer: round.game === 'rps' ? hands[votes?.[id]]?.split(' ').at(-1) : votes?.[id],
@@ -558,6 +617,9 @@ function renderTable(players) {
     uid,
     players: players.map(player => ({ ...player, avatar: player.avatar ?? (player.uid === uid ? avatar : 'cat') })),
     cards,
+    meterTarget: result?.target,
+    perfect: result?.target ? result.winners.map(id => round.roster[id]) : [],
+    perfectIds: result?.target ? result.winners : [],
     reveal: result ? round.id : undefined,
     note: round?.prompt ?? (round ? games[round.game].title : '')
   });

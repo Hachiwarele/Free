@@ -22,6 +22,11 @@ export async function createTable(stage) {
   const nameplates = stage.querySelector('.table-names');
   const stampLayer = stage.querySelector('.table-stamps');
   const note = stage.querySelector('.table-note');
+  const meter = stage.querySelector('.table-meter');
+  const perfectBadge = stage.querySelector('.table-perfect');
+  const gauge = meter.querySelector('canvas');
+  const gaugeText = meter.querySelector('span');
+  const gaugePen = gauge.getContext('2d');
   const renderer = new T.WebGLRenderer({canvas, antialias:true});
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
   const scene = new T.Scene();
@@ -207,6 +212,9 @@ export async function createTable(stage) {
   const geometry = new T.PlaneGeometry(1, 1);
   const back = cardTexture('', '', false);
   let plates = [], cards = [], seatKey, cardKey, revealKey, tween, progress = 0;
+  let targetMark, perfectNames = [], perfectIds = [];
+  const seatHalo = new T.TorusGeometry(.48, .032, 8, 36);
+  const haloMaterial = new T.MeshBasicMaterial({ color: '#ffda75' });
   const bubbles = new Map();
   let viewer;
 
@@ -246,6 +254,47 @@ export async function createTable(stage) {
       tile.material = front && flip >= .5 ? front : back;
     }
     renderer.render(scene, camera);
+    drawGauge();
+  }
+
+  function drawGauge() {
+    const visible = Number.isInteger(targetMark) && progress >= .56;
+    meter.hidden = !visible;
+    const finished = visible && progress >= .995;
+    perfectBadge.hidden = !finished || !perfectNames.length;
+    if (!visible || !gaugePen) return;
+    const step = Math.min(1, (progress - .56) / .44);
+    const reading = 1 + (targetMark - 1) * step;
+    const angle = value => Math.PI * (1.14 + (value - 1) / 9 * .72);
+    const x = 200, y = 148, radius = 118;
+    const pen = gaugePen;
+    pen.clearRect(0, 0, 400, 168);
+    pen.lineWidth = 11;
+    pen.lineCap = 'round';
+    pen.strokeStyle = '#a39a8d';
+    pen.beginPath();
+    pen.arc(x, y, radius, angle(1), angle(10));
+    pen.stroke();
+    pen.font = '600 19px sans-serif';
+    pen.textAlign = 'center';
+    pen.textBaseline = 'middle';
+    for (let value = 1; value <= 10; value++) {
+      const a = angle(value);
+      pen.fillStyle = finished && value === targetMark ? '#ffd37a' : '#fff2d7';
+      pen.fillText(String(value), x + Math.cos(a) * 145, y + Math.sin(a) * 145);
+    }
+    const a = angle(reading);
+    pen.strokeStyle = '#ffce6e';
+    pen.lineWidth = 9;
+    pen.beginPath();
+    pen.moveTo(x, y);
+    pen.lineTo(x + Math.cos(a) * 104, y + Math.sin(a) * 104);
+    pen.stroke();
+    pen.fillStyle = '#ffce6e';
+    pen.beginPath();
+    pen.arc(x, y, 11, 0, Math.PI * 2);
+    pen.fill();
+    gaugeText.textContent = finished ? `正解 ${targetMark}` : String(Math.round(reading));
   }
 
   function resize() {
@@ -274,7 +323,10 @@ export async function createTable(stage) {
       name.dataset.player = player.uid;
       nameplates.append(name);
       const height = ['rabbit', 'hedgehog'].includes(profile[1]) ? 2.04 : 1.9;
-      return { uid: player.uid, name, position: new T.Vector3(x, height, z) };
+      const halo = piece(seatGroup, seatHalo, haloMaterial, x, .043, z);
+      halo.rotation.x = -Math.PI / 2;
+      halo.visible = false;
+      return { uid: player.uid, name, halo, position: new T.Vector3(x, height, z) };
     });
     if (!self) return;
     const [, species, skin, shirt] = avatarProfile(self.avatar);
@@ -355,6 +407,9 @@ export async function createTable(stage) {
         cancelAnimationFrame(tween);
         progress = 0;
         revealKey = undefined;
+        targetMark = undefined;
+        meter.hidden = true;
+        perfectBadge.hidden = true;
         return;
       }
       const others = view.players.filter(player => player.uid !== view.uid).slice(0, 5);
@@ -370,6 +425,12 @@ export async function createTable(stage) {
         cardKey = nextCardKey;
       }
       note.textContent = view.note;
+      targetMark = view.meterTarget;
+      perfectNames = view.perfect ?? [];
+      perfectIds = view.perfectIds ?? [];
+      for (const { uid, halo } of plates) halo.visible = perfectIds.includes(uid);
+      perfectBadge.textContent = perfectNames.join('、') + ' ぴったり！';
+      meter.dataset.target = targetMark ?? '';
       stage.classList.toggle('is-revealed', Boolean(view.reveal));
       if (view.reveal !== revealKey) {
         revealKey = view.reveal;
