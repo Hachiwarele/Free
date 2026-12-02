@@ -1,6 +1,6 @@
 import config from './firebase-config.mjs';
 import { games, hands, meterSeriesScores, preparedHint, preparedHintCount, roundPoints, scoreRound } from './games.mjs?v=competitive-meter';
-import { avatarProfile, cast, createTable } from './table.mjs?v=competitive-meter';
+import { avatarProfile, cast, createTable } from './table.mjs?v=meter-reveal';
 
 const $ = id => document.getElementById(id);
 const codePattern = /^[0-9a-f]{22}$/;

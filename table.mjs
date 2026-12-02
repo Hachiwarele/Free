@@ -266,7 +266,7 @@ export async function createTable(stage) {
     const step = Math.min(1, (progress - .56) / .44);
     const reading = 1 + (targetMark - 1) * step;
     const angle = value => Math.PI * (1.14 + (value - 1) / 9 * .72);
-    const x = 200, y = 148, radius = 118;
+    const x = 200, y = 152, radius = 111;
     const pen = gaugePen;
     pen.clearRect(0, 0, 400, 168);
     pen.lineWidth = 11;
@@ -281,7 +281,7 @@ export async function createTable(stage) {
     for (let value = 1; value <= 10; value++) {
       const a = angle(value);
       pen.fillStyle = finished && value === targetMark ? '#ffd37a' : '#fff2d7';
-      pen.fillText(String(value), x + Math.cos(a) * 145, y + Math.sin(a) * 145);
+      pen.fillText(String(value), x + Math.cos(a) * 136, y + Math.sin(a) * 136);
     }
     const a = angle(reading);
     pen.strokeStyle = '#ffce6e';
