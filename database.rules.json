@@ -19,12 +19,12 @@
           }
         },
         "round": {
-          ".validate": "newData.hasChildren(['id','game','roster']) && (newData.child('game').val() === 'rps' || newData.child('game').val() === 'shiritori' || newData.child('prompt').exists()) && ((newData.child('game').val() === 'meter' && ((newData.child('author').isString() && newData.child('roster').child(newData.child('author').val()).exists()) || (newData.child('meter').child('hint').exists() && !newData.child('author').exists()))) || (newData.child('game').val() !== 'meter' && !newData.child('meter').exists())) && (newData.child('game').val() !== 'shiritori' || newData.child('wordMode').exists())",
+          ".validate": "newData.hasChildren(['id','game','roster']) && (newData.child('game').val() === 'rps' || newData.child('game').val() === 'shiritori' || newData.child('game').val() === 'ranking' || newData.child('prompt').exists()) && ((newData.child('game').val() === 'meter' && ((newData.child('author').isString() && newData.child('roster').child(newData.child('author').val()).exists()) || (newData.child('meter').child('hint').exists() && !newData.child('author').exists()))) || (newData.child('game').val() !== 'meter' && !newData.child('meter').exists())) && (newData.child('game').val() !== 'shiritori' || newData.child('wordMode').exists())",
           "id": {
             ".validate": "newData.isString() && newData.val().matches(/^[0-9a-f]{20}$/)"
           },
           "game": {
-            ".validate": "newData.val() === 'match' || newData.val() === 'meter' || newData.val() === 'rps' || newData.val() === 'shiritori'"
+            ".validate": "newData.val() === 'match' || newData.val() === 'meter' || newData.val() === 'rps' || newData.val() === 'shiritori' || newData.val() === 'ranking'"
           },
           "author": {
             ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 128"
@@ -267,10 +267,184 @@
             ".validate": "newData.val() === auth.uid"
           },
           "game": {
-            ".validate": "newData.isString() && newData.val().matches(/^(match|meter|rps|shiritori)$/)"
+            ".validate": "newData.isString() && newData.val().matches(/^(match|meter|rps|shiritori|ranking)$/)"
           },
           "$other": {
             ".validate": false
+          }
+        }
+      }
+    },
+    "partyRanking": {
+      "$room": {
+        "$match": {
+          ".write": "auth != null && root.child('partyRooms').child($room).child('host').val() === auth.uid && root.child('partyRooms').child($room).child('round').child('id').val() === $match && root.child('partyRooms').child($room).child('round').child('game').val() === 'ranking' && !newData.exists() && newData.parent().parent().parent().child('partyRooms').child($room).child('round').child('id').val() !== $match",
+          "setup": {
+            ".validate": "newData.hasChildren([\"order\",\"size\",\"times\",\"deck\",\"seats\"]) && newData.parent().child('current').val() === 0 && newData.parent().child('rounds').child('0').child('board').exists()",
+            "order": {
+              "0": {
+                ".validate": "newData.parent().parent().child('size').val() > 0 && newData.isString() && newData.parent().parent().parent().parent().parent().parent().child('partyRooms').child($room).child('round').child('roster').child(newData.val()).exists() && newData.parent().parent().child('seats').child(newData.val()).isString()"
+              },
+              "1": {
+                ".validate": "newData.parent().parent().child('size').val() > 1 && newData.isString() && newData.parent().parent().parent().parent().parent().parent().child('partyRooms').child($room).child('round').child('roster').child(newData.val()).exists() && newData.parent().parent().child('seats').child(newData.val()).isString() && newData.val() !== newData.parent().child('0').val()"
+              },
+              "2": {
+                ".validate": "newData.parent().parent().child('size').val() > 2 && newData.isString() && newData.parent().parent().parent().parent().parent().parent().child('partyRooms').child($room).child('round').child('roster').child(newData.val()).exists() && newData.parent().parent().child('seats').child(newData.val()).isString() && newData.val() !== newData.parent().child('0').val() && newData.val() !== newData.parent().child('1').val()"
+              },
+              "3": {
+                ".validate": "newData.parent().parent().child('size').val() > 3 && newData.isString() && newData.parent().parent().parent().parent().parent().parent().child('partyRooms').child($room).child('round').child('roster').child(newData.val()).exists() && newData.parent().parent().child('seats').child(newData.val()).isString() && newData.val() !== newData.parent().child('0').val() && newData.val() !== newData.parent().child('1').val() && newData.val() !== newData.parent().child('2').val()"
+              },
+              "4": {
+                ".validate": "newData.parent().parent().child('size').val() > 4 && newData.isString() && newData.parent().parent().parent().parent().parent().parent().child('partyRooms').child($room).child('round').child('roster').child(newData.val()).exists() && newData.parent().parent().child('seats').child(newData.val()).isString() && newData.val() !== newData.parent().child('0').val() && newData.val() !== newData.parent().child('1').val() && newData.val() !== newData.parent().child('2').val() && newData.val() !== newData.parent().child('3').val()"
+              },
+              "5": {
+                ".validate": "newData.parent().parent().child('size').val() > 5 && newData.isString() && newData.parent().parent().parent().parent().parent().parent().child('partyRooms').child($room).child('round').child('roster').child(newData.val()).exists() && newData.parent().parent().child('seats').child(newData.val()).isString() && newData.val() !== newData.parent().child('0').val() && newData.val() !== newData.parent().child('1').val() && newData.val() !== newData.parent().child('2').val() && newData.val() !== newData.parent().child('3').val() && newData.val() !== newData.parent().child('4').val()"
+              },
+              ".validate": "(newData.parent().child('size').val() <= 0 || newData.child('0').exists()) && (newData.parent().child('size').val() <= 1 || newData.child('1').exists()) && (newData.parent().child('size').val() <= 2 || newData.child('2').exists()) && (newData.parent().child('size').val() <= 3 || newData.child('3').exists()) && (newData.parent().child('size').val() <= 4 || newData.child('4').exists()) && (newData.parent().child('size').val() <= 5 || newData.child('5').exists())",
+              "$other": {
+                ".validate": false
+              }
+            },
+            "categories": {
+              "$category": {
+                ".validate": "$category.matches(/^[0-9]$/) && newData.isString() && newData.val().matches(/^(食べ物|日常生活|恋愛|お金|旅行|趣味|性格・価値観|究極の選択|もしもシリーズ|面白い質問)$/)"
+              }
+            },
+            "seats": {
+              "$uid": {
+                ".validate": "newData.isString() && newData.val().matches(/^[0-5]$/) && root.child('partySeats').child($room).child(newData.val()).child('uid').val() === $uid"
+              }
+            },
+            "size": {
+              ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 2 && newData.val() <= 6"
+            },
+            "times": {
+              ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 3"
+            },
+            "deck": {
+              "$draw": {
+                ".validate": "newData.isString() && $draw.matches(/^(0|[1-9][0-9]{0,2})$/) && (newData.val().matches(/^p[0-9](0[0-9]|1[0-9]|20)$/) || newData.parent().parent().child('custom').child(newData.val()).exists())"
+              }
+            },
+            "custom": {
+              "$card": {
+                ".validate": "newData.hasChildren([\"title\",\"options\"]) && $card.matches(/^c[0-7]$/)",
+                "title": {
+                  ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 80"
+                },
+                "options": {
+                  ".validate": "newData.hasChildren([\"0\",\"1\",\"2\",\"3\",\"4\",\"5\",\"6\"])",
+                  "0": {
+                    ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 32"
+                  },
+                  "1": {
+                    ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 32"
+                  },
+                  "2": {
+                    ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 32"
+                  },
+                  "3": {
+                    ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 32"
+                  },
+                  "4": {
+                    ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 32"
+                  },
+                  "5": {
+                    ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 32"
+                  },
+                  "6": {
+                    ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 32"
+                  },
+                  "$other": {
+                    ".validate": false
+                  }
+                },
+                "$other": {
+                  ".validate": false
+                }
+              }
+            },
+            "$other": {
+              ".validate": false
+            },
+            ".read": "auth != null && root.child('partyRooms').child($room).child('round').child('id').val() === $match && root.child('partyRooms').child($room).child('round').child('game').val() === 'ranking' && root.child('partyRooms').child($room).child('round').child('roster').child(auth.uid).exists() && root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).val()).child('uid').val() === auth.uid",
+            ".write": "auth != null && root.child('partyRooms').child($room).child('host').val() === auth.uid && !data.exists() && newData.exists() && $match.matches(/^[0-9a-f]{20}$/) && (root.child('partyRooms').child($room).child('phase').val() === 'lobby' || (root.child('partyRooms').child($room).child('round').child('game').val() === 'ranking' && root.child('partyRanking').child($room).child(root.child('partyRooms').child($room).child('round').child('id').val()).child('current').val() === root.child('partyRanking').child($room).child(root.child('partyRooms').child($room).child('round').child('id').val()).child('setup').child('size').val() * root.child('partyRanking').child($room).child(root.child('partyRooms').child($room).child('round').child('id').val()).child('setup').child('times').val())) && newData.parent().parent().parent().parent().child('partyRooms').child($room).child('round').child('id').val() === $match && newData.parent().parent().parent().parent().child('partyRooms').child($room).child('round').child('game').val() === 'ranking'"
+          },
+          "current": {
+            ".read": "auth != null && root.child('partyRooms').child($room).child('round').child('id').val() === $match && root.child('partyRooms').child($room).child('round').child('game').val() === 'ranking' && root.child('partyRooms').child($room).child('round').child('roster').child(auth.uid).exists() && root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).val()).child('uid').val() === auth.uid",
+            ".write": "auth != null && root.child('partyRooms').child($room).child('host').val() === auth.uid && newData.exists() && ((!data.exists() && !root.child('partyRanking').child($room).child($match).child('setup').exists()) || (root.child('partyRooms').child($room).child('round').child('id').val() === $match && root.child('partyRooms').child($room).child('round').child('game').val() === 'ranking' && (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() <= 0 || root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('0').val()).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('0').val()).val()).child('uid').val() === root.child('partyRanking').child($room).child($match).child('setup').child('order').child('0').val()) && (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() <= 1 || root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('1').val()).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('1').val()).val()).child('uid').val() === root.child('partyRanking').child($room).child($match).child('setup').child('order').child('1').val()) && (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() <= 2 || root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('2').val()).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('2').val()).val()).child('uid').val() === root.child('partyRanking').child($room).child($match).child('setup').child('order').child('2').val()) && (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() <= 3 || root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('3').val()).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('3').val()).val()).child('uid').val() === root.child('partyRanking').child($room).child($match).child('setup').child('order').child('3').val()) && (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() <= 4 || root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('4').val()).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('4').val()).val()).child('uid').val() === root.child('partyRanking').child($room).child($match).child('setup').child('order').child('4').val()) && (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() <= 5 || root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('5').val()).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('5').val()).val()).child('uid').val() === root.child('partyRanking').child($room).child($match).child('setup').child('order').child('5').val())))",
+            ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 18 && ((!data.exists() && newData.val() === 0 && newData.parent().child('setup').exists() && newData.parent().child('rounds').child(newData.val() + '').child('board').exists()) || (data.exists() && newData.val() === data.val() + 1 && root.child('partyRanking').child($room).child($match).child('rounds').child(root.child('partyRanking').child($room).child($match).child('current').val() + '').child('board').child('step').val() === 4 && (newData.val() === (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() * root.child('partyRanking').child($room).child($match).child('setup').child('times').val()) || (newData.val() < (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() * root.child('partyRanking').child($room).child($match).child('setup').child('times').val()) && newData.parent().child('rounds').child(newData.val() + '').child('board').child('step').val() === 0))))"
+          },
+          "rounds": {
+            "$turn": {
+              "board": {
+                ".validate": "newData.hasChildren([\"step\",\"draw\",\"author\"]) && (newData.parent().parent().parent().child('current').val() + '') === $turn && newData.parent().parent().parent().child('setup').child('deck').child(newData.child('draw').val() + '').exists() && newData.child('author').val() === newData.parent().parent().parent().child('setup').child('order').child((newData.parent().parent().parent().child('current').val() % newData.parent().parent().parent().child('setup').child('size').val()) + '').val() && ((!data.exists() && newData.child('step').val() === 0 && (($turn === '0' && !root.child('partyRanking').child($room).child($match).child('setup').exists() && newData.child('draw').val() === 0) || (root.child('partyRooms').child($room).child('round').child('id').val() === $match && root.child('partyRooms').child($room).child('round').child('game').val() === 'ranking' && root.child('partyRanking').child($room).child($match).child('rounds').child(root.child('partyRanking').child($room).child($match).child('current').val() + '').child('board').child('step').val() === 4 && newData.child('draw').val() === root.child('partyRanking').child($room).child($match).child('rounds').child(root.child('partyRanking').child($room).child($match).child('current').val() + '').child('board').child('draw').val() + 1))) || (data.exists() && (root.child('partyRanking').child($room).child($match).child('current').val() + '') === $turn && ((root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('board').child('step').val() === 0 && newData.child('step').val() === 0 && newData.child('draw').val() === data.child('draw').val() + 1 && !root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('ready').exists()) || (newData.child('draw').val() === data.child('draw').val() && newData.child('step').val() === data.child('step').val() + 1 && (root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('board').child('step').val() > 0 || ((root.child('partyRanking').child($room).child($match).child('setup').child('size').val() <= 0 || root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('ready').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('0').val()).val() === true) && (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() <= 1 || root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('ready').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('1').val()).val() === true) && (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() <= 2 || root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('ready').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('2').val()).val() === true) && (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() <= 3 || root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('ready').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('3').val()).val() === true) && (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() <= 4 || root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('ready').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('4').val()).val() === true) && (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() <= 5 || root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('ready').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('5').val()).val() === true)))))))",
+                "step": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 4"
+                },
+                "draw": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 217"
+                },
+                "author": {
+                  ".validate": "newData.isString()"
+                },
+                "$other": {
+                  ".validate": false
+                },
+                ".read": "auth != null && root.child('partyRooms').child($room).child('round').child('id').val() === $match && root.child('partyRooms').child($room).child('round').child('game').val() === 'ranking' && root.child('partyRooms').child($room).child('round').child('roster').child(auth.uid).exists() && root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).val()).child('uid').val() === auth.uid",
+                ".write": "auth != null && root.child('partyRooms').child($room).child('host').val() === auth.uid && newData.exists() && ((root.child('partyRooms').child($room).child('round').child('id').val() === $match && root.child('partyRooms').child($room).child('round').child('game').val() === 'ranking' && (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() <= 0 || root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('0').val()).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('0').val()).val()).child('uid').val() === root.child('partyRanking').child($room).child($match).child('setup').child('order').child('0').val()) && (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() <= 1 || root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('1').val()).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('1').val()).val()).child('uid').val() === root.child('partyRanking').child($room).child($match).child('setup').child('order').child('1').val()) && (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() <= 2 || root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('2').val()).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('2').val()).val()).child('uid').val() === root.child('partyRanking').child($room).child($match).child('setup').child('order').child('2').val()) && (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() <= 3 || root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('3').val()).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('3').val()).val()).child('uid').val() === root.child('partyRanking').child($room).child($match).child('setup').child('order').child('3').val()) && (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() <= 4 || root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('4').val()).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('4').val()).val()).child('uid').val() === root.child('partyRanking').child($room).child($match).child('setup').child('order').child('4').val()) && (root.child('partyRanking').child($room).child($match).child('setup').child('size').val() <= 5 || root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('5').val()).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(root.child('partyRanking').child($room).child($match).child('setup').child('order').child('5').val()).val()).child('uid').val() === root.child('partyRanking').child($room).child($match).child('setup').child('order').child('5').val())) || (!root.child('partyRanking').child($room).child($match).child('setup').exists() && newData.parent().parent().parent().child('setup').exists()))"
+              },
+              "ready": {
+                ".read": "auth != null && root.child('partyRooms').child($room).child('round').child('id').val() === $match && root.child('partyRooms').child($room).child('round').child('game').val() === 'ranking' && root.child('partyRooms').child($room).child('round').child('roster').child(auth.uid).exists() && root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).val()).child('uid').val() === auth.uid",
+                "$uid": {
+                  ".write": "auth != null && root.child('partyRooms').child($room).child('round').child('id').val() === $match && root.child('partyRooms').child($room).child('round').child('game').val() === 'ranking' && root.child('partyRooms').child($room).child('round').child('roster').child(auth.uid).exists() && root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).val()).child('uid').val() === auth.uid && (root.child('partyRanking').child($room).child($match).child('current').val() + '') === $turn && root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('board').child('step').val() === 0 && auth.uid === $uid && !data.exists() && newData.val() === true && ((auth.uid === root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('board').child('author').val() && newData.parent().parent().child('answer').exists()) || (!(auth.uid === root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('board').child('author').val()) && newData.parent().parent().child('guesses').child($uid).exists()))"
+                }
+              },
+              "answer": {
+                ".validate": "newData.hasChildren([\"a\",\"b\",\"c\",\"draw\"]) && newData.child('a').val() !== newData.child('b').val() && newData.child('a').val() !== newData.child('c').val() && newData.child('b').val() !== newData.child('c').val()",
+                "a": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 6",
+                  ".read": "auth != null && root.child('partyRooms').child($room).child('round').child('id').val() === $match && root.child('partyRooms').child($room).child('round').child('game').val() === 'ranking' && root.child('partyRooms').child($room).child('round').child('roster').child(auth.uid).exists() && root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).val()).child('uid').val() === auth.uid && (auth.uid === root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('board').child('author').val() || root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('board').child('step').val() >= 4)"
+                },
+                "b": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 6",
+                  ".read": "auth != null && root.child('partyRooms').child($room).child('round').child('id').val() === $match && root.child('partyRooms').child($room).child('round').child('game').val() === 'ranking' && root.child('partyRooms').child($room).child('round').child('roster').child(auth.uid).exists() && root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).val()).child('uid').val() === auth.uid && (auth.uid === root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('board').child('author').val() || root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('board').child('step').val() >= 3)"
+                },
+                "c": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 6",
+                  ".read": "auth != null && root.child('partyRooms').child($room).child('round').child('id').val() === $match && root.child('partyRooms').child($room).child('round').child('game').val() === 'ranking' && root.child('partyRooms').child($room).child('round').child('roster').child(auth.uid).exists() && root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).val()).child('uid').val() === auth.uid && (auth.uid === root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('board').child('author').val() || root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('board').child('step').val() >= 2)"
+                },
+                "draw": {
+                  ".validate": "newData.val() === root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('board').child('draw').val()"
+                },
+                "$other": {
+                  ".validate": false
+                },
+                ".write": "auth != null && root.child('partyRooms').child($room).child('round').child('id').val() === $match && root.child('partyRooms').child($room).child('round').child('game').val() === 'ranking' && root.child('partyRooms').child($room).child('round').child('roster').child(auth.uid).exists() && root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).val()).child('uid').val() === auth.uid && (root.child('partyRanking').child($room).child($match).child('current').val() + '') === $turn && root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('board').child('step').val() === 0 && auth.uid === root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('board').child('author').val() && !data.exists() && newData.exists() && newData.parent().child('ready').child(auth.uid).val() === true"
+              },
+              "guesses": {
+                ".read": "auth != null && root.child('partyRooms').child($room).child('round').child('id').val() === $match && root.child('partyRooms').child($room).child('round').child('game').val() === 'ranking' && root.child('partyRooms').child($room).child('round').child('roster').child(auth.uid).exists() && root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).val()).child('uid').val() === auth.uid && root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('board').child('step').val() >= 1",
+                "$uid": {
+                  ".validate": "newData.hasChildren([\"a\",\"b\",\"c\",\"draw\"]) && newData.child('a').val() !== newData.child('b').val() && newData.child('a').val() !== newData.child('c').val() && newData.child('b').val() !== newData.child('c').val()",
+                  "a": {
+                    ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 6"
+                  },
+                  "b": {
+                    ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 6"
+                  },
+                  "c": {
+                    ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 6"
+                  },
+                  "draw": {
+                    ".validate": "newData.val() === root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('board').child('draw').val()"
+                  },
+                  "$other": {
+                    ".validate": false
+                  },
+                  ".write": "auth != null && root.child('partyRooms').child($room).child('round').child('id').val() === $match && root.child('partyRooms').child($room).child('round').child('game').val() === 'ranking' && root.child('partyRooms').child($room).child('round').child('roster').child(auth.uid).exists() && root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).isString() && root.child('partySeats').child($room).child(root.child('partyRanking').child($room).child($match).child('setup').child('seats').child(auth.uid).val()).child('uid').val() === auth.uid && (root.child('partyRanking').child($room).child($match).child('current').val() + '') === $turn && root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('board').child('step').val() === 0 && auth.uid === $uid && !(auth.uid === root.child('partyRanking').child($room).child($match).child('rounds').child($turn).child('board').child('author').val()) && !data.exists() && newData.exists() && newData.parent().parent().child('ready').child(auth.uid).val() === true"
+                }
+              }
+            }
           }
         }
       }

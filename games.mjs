@@ -16,6 +16,10 @@ export const games = {
   shiritori: {
     title: 'NGしりとり', icon: 'あ', tone: 'coral',
     description: '秘密の2文字を仕掛ける、2〜4人のしりとり。'
+  },
+  ranking: {
+    title: '以心伝心ランキング', icon: '♛', tone: 'ranking-icon',
+    description: 'あの人なら何を選ぶ？ 秘密のベスト3を当てよう。'
   }
 };
 

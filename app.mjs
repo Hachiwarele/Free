@@ -1,10 +1,12 @@
 import config from './firebase-config.mjs';
-import { games, hands, meterSeriesScores, preparedHint, preparedHintCount, roundPoints, scoreRound } from './games.mjs?v=ng-shiritori';
+import { newRanking } from './ranking-game.mjs?v=ranking';
+import { defaultRankingSettings, mountRanking, rankingSettingsPanel } from './ranking-ui.mjs?v=ranking';
+import { games, hands, meterSeriesScores, preparedHint, preparedHintCount, roundPoints, scoreRound } from './games.mjs?v=ranking';
 import { avatarProfile, cast, createTable } from './table.mjs?v=ng-shiritori';
 import { createWordRound, newWordGame, secretPath, wordModes, wordPath } from './shiritori.mjs?v=word-lobby-2';
 
 const $ = id => document.getElementById(id);
-const pageBuild = 'lobby-picks';
+const pageBuild = 'ranking';
 const codePattern = /^[0-9a-f]{22}$/;
 const shortCodePattern = /^[0-9]{4}$/;
 const codeDuration = 10 * 60 * 1000;
@@ -24,6 +26,8 @@ let issuingCode = false;
 let online = false, roundStamps = {}, stampPending, nextStampAt = 0, stampTimer, stampFeedKey;
 let table;
 let wordRound;
+let rankingRound, rankingSetup, membersLoaded = false;
+let rankingSettings = defaultRankingSettings();
 let resumeChecked = false;
 let lobbyPicks = {}, lobbyPickAccess = null, pendingLobbyPick;
 let avatar = 'cat';
@@ -64,6 +68,14 @@ function mountWordUi() {
 }
 
 const wordPanel = mountWordUi();
+const rankingPanel = element('section', '', 'panel ranking-panel');
+rankingPanel.hidden = true;
+rankingPanel.setAttribute('aria-label', '以心伝心ランキング');
+$('game-table').after(rankingPanel);
+const rankingLink = element('link');
+rankingLink.rel = 'stylesheet';
+rankingLink.href = './ranking.css?v=ranking';
+document.head.append(rankingLink);
 
 function button(label, action, primary = false) {
   const node = element('button', label, primary ? 'primary' : '');
@@ -129,7 +141,7 @@ function catalog(lobby = false) {
           actions.append(choice);
         }
       } else {
-        const start = button('始める', () => startRound(key), true);
+        const start = button('始める', key === 'ranking' ? chooseRanking : () => startRound(key), true);
         start.setAttribute('aria-label', `${game.title}を始める`);
         start.disabled = busy || playerCount < 2;
         actions.append(start);
@@ -149,6 +161,7 @@ const metaPath = () => `partyRooms/${roomId}`;
 const memberPath = () => `partySeats/${roomId}`;
 const lobbyPickPath = () => `partyPicks/${roomId}`;
 const signalPath = round => `partySignals/${roomId}/${round.id}`;
+const rankingPath = round => `partyRanking/${roomId}/${round.id}`;
 const ballotPath = round => `partyBallots/${roomId}/${round.id}`;
 const ref = path => api.ref(db, path);
 const read = async path => (await api.get(ref(path))).val();
@@ -161,7 +174,7 @@ function totals() {
       if (points) scores[id] = (scores[id] ?? 0) + points;
     }
   }
-  for (const [id, points] of Object.entries(wordRound?.points() ?? {})) {
+  for (const [id, points] of Object.entries(wordRound?.points() ?? rankingRound?.points() ?? {})) {
     if (points) scores[id] = (scores[id] ?? 0) + points;
   }
   return scores;
@@ -241,6 +254,7 @@ function openRoom(id) {
     }, reconnectedError),
     watchScoped(memberPath(), snapshot => {
       members = snapshot.val() ?? {};
+      membersLoaded = true;
       render();
     }),
     api.onValue(ref(lobbyPickPath()), snapshot => {
@@ -442,8 +456,28 @@ function watchRound(round) {
   wordRound?.close();
   wordRound = undefined;
   wordPanel.hidden = round?.game !== 'shiritori';
+  rankingRound?.close();
+  rankingRound = undefined;
+  rankingPanel.hidden = round?.game !== 'ranking';
+  if (round) rankingSetup = undefined;
   if (!round) return;
   const id = roomId;
+  if (round.game === 'ranking') {
+    if (!Object.hasOwn(round.roster, uid)) {
+      rankingPanel.textContent = 'この試合は観戦中です。';
+      return;
+    }
+    rankingRound = mountRanking({
+      panel: rankingPanel, names: round.roster, uid, path: rankingPath(round),
+      subscribe: (path, change, error) => api.onValue(ref(path), snapshot => change(snapshot.val()), error),
+      read, update: changes => api.update(ref('/'), changes),
+      transact: (path, change) => api.runTransaction(ref(path), change, { applyLocally: false }),
+      isHost: host, online: () => online,
+      missing: () => membersLoaded && Object.keys(round.roster).some(id => !people().some(player => player.uid === id)),
+      lobby: goLobby, replay: startRanking, leave
+    });
+    return;
+  }
   unsubscribeRound.push(watchScoped(signalPath(round), snapshot => {
     const { stamps, ...progress } = snapshot.val() ?? {};
     const changed = JSON.stringify(progress) !== JSON.stringify(signals);
@@ -474,6 +508,33 @@ function watchRound(round) {
       if (roomId === id && watchedRound === key) reconnectedError(error);
     });
   }
+}
+
+function chooseRanking() {
+  if (!host() || meta.phase !== 'lobby') return;
+  rankingSetup = rankingSettingsPanel(rankingSettings, () => run(startRanking), () => {
+    rankingSetup = undefined;
+    render();
+  });
+}
+
+async function startRanking(settings = rankingSettings) {
+  if (!host() || !(meta.phase === 'lobby' || rankingRound?.finished())) return;
+  if (!online) throw new Error('接続が戻ってから始めてください。');
+  const players = [...new Map(Object.entries(members).filter(([, player]) => player)
+    .map(([seat, player]) => [player.uid, { ...player, seat }])).values()];
+  const roster = Object.fromEntries(players.map(player => [player.uid, player.name]));
+  const round = { id: randomHex(10), game: 'ranking', roster };
+  const data = newRanking(players, settings, max => crypto.getRandomValues(new Uint32Array(1))[0] % max);
+  const path = rankingPath(round);
+  const changes = {
+    [`${metaPath()}/phase`]: 'play', [`${metaPath()}/round`]: round, [`${metaPath()}/scores`]: totals(),
+    [path + '/setup']: data.setup,
+    [path + '/current']: data.current,
+    [path + '/rounds/0/board']: data.rounds[0].board
+  };
+  if (meta.round?.game === 'ranking') Object.assign(changes, roundDeletes(meta.round));
+  await updateAndClearPicks(changes);
 }
 
 async function startWordGame(mode) {
@@ -543,6 +604,7 @@ async function clearRound(round) {
 }
 
 function roundDeletes(round) {
+  if (round.game === 'ranking') return { [rankingPath(round)]: null };
   const changes = { [signalPath(round)]: null, [ballotPath(round)]: null };
   if (round.game === 'shiritori') {
     changes[wordPath(roomId, round)] = null;
@@ -554,10 +616,12 @@ function roundDeletes(round) {
 async function goLobby() {
   if (!host()) return;
   const previousRound = meta.round;
-  await updateAndClearPicks({
+  const changes = {
     [`${metaPath()}/phase`]: 'lobby', [`${metaPath()}/round`]: null, [`${metaPath()}/scores`]: totals()
-  });
-  if (previousRound) await clearRound(previousRound);
+  };
+  if (previousRound?.game === 'ranking') Object.assign(changes, roundDeletes(previousRound));
+  await updateAndClearPicks(changes);
+  if (previousRound && previousRound.game !== 'ranking') await clearRound(previousRound);
 }
 
 async function submit(round, value, clue) {
@@ -726,7 +790,17 @@ function render() {
   }));
   renderTable(players);
   renderStamps();
+  $('room').classList.toggle('ranking-room', meta.round?.game === 'ranking');
+  if (rankingSetup && meta.phase === 'lobby') {
+    rankingSetup.refresh(busy || !online || players.length < 2);
+    if (body.firstChild !== rankingSetup.panel) body.replaceChildren(rankingSetup.panel);
+    return;
+  }
   body.replaceChildren();
+  if (meta.round?.game === 'ranking') {
+    rankingRound?.refresh();
+    return;
+  }
   if (meta.round && meta.round.game !== 'shiritori') renderRound(body, meta.round);
   else if (meta.round?.game === 'shiritori') {
     if (!wordRound && !Object.hasOwn(meta.round.roster, uid)) {
@@ -753,7 +827,7 @@ function playerStampSeat() {
 function renderStamps() {
   clearTimeout(stampTimer);
   const tools = $('stamp-tools');
-  const active = Boolean(roomId && meta?.round && (meta.round.game !== 'shiritori' || wordRound?.view()));
+  const active = Boolean(roomId && meta?.round && meta.round.game !== 'ranking' && (meta.round.game !== 'shiritori' || wordRound?.view()));
   tools.hidden = !active;
   if (!active) {
     $('stamp-feed').replaceChildren();
@@ -817,6 +891,10 @@ async function sendStamp(kind) {
 function renderTable(players) {
   if (!table) return;
   const round = meta.round;
+  if (round?.game === 'ranking') {
+    table.update(null);
+    return;
+  }
   const result = round && votes ? scoreRound(round, votes) : null;
   const word = wordRound?.view();
   const cards = round ? Object.entries(round.roster).filter(([id]) => !round.meter || id !== round.author).map(([id, name]) => ({
@@ -846,6 +924,11 @@ function showHome() {
   wordRound?.close();
   wordRound = undefined;
   wordPanel.hidden = true;
+  rankingRound?.close();
+  rankingRound = rankingSetup = undefined;
+  rankingPanel.hidden = true;
+  $('room').classList.remove('ranking-room');
+  membersLoaded = false;
   roomId = meta = watchedRound = undefined;
   members = {};
   lobbyPicks = {};
@@ -966,6 +1049,7 @@ async function connect() {
       $('connection').textContent = online ? 'オンライン' : '再接続中';
       renderStamps();
       renderLobbyPicks();
+      if (rankingRound || rankingSetup) render();
       if (online) void resumeInvitation();
     });
   } catch (error) {
