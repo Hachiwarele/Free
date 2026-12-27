@@ -950,6 +950,32 @@ function showHome() {
 
 async function leave() {
   if (!roomId) return;
+  if (host() && meta.round?.game === 'ranking') {
+    const round = meta.round;
+    const scores = totals();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const seats = Object.entries(await read(memberPath()) ?? {});
+      const successor = seats.find(([, player]) => player.uid !== uid)?.[1];
+      if (!successor) break;
+      const changes = {
+        [`${metaPath()}/host`]: successor.uid,
+        [`${metaPath()}/phase`]: 'lobby',
+        [`${metaPath()}/round`]: null,
+        [`${metaPath()}/scores`]: scores,
+        ...roundDeletes(round)
+      };
+      for (const [slot, player] of seats) {
+        if (player.uid === uid) changes[`${memberPath()}/${slot}`] = null;
+      }
+      try {
+        await updateAndClearPicks(changes);
+        showHome();
+        return;
+      } catch (error) {
+        if (!denied(error) || !host() || meta?.round?.id !== round.id || attempt === 1) throw error;
+      }
+    }
+  }
   if (host()) {
     const changes = { [metaPath()]: null, [memberPath()]: null };
     if (meta.round) Object.assign(changes, roundDeletes(meta.round));

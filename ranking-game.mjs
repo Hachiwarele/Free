@@ -4,6 +4,7 @@ export { categories };
 export const outcomeLabels = { 6: '3連単', 4: '3連複', 2: '選択肢が2つ的中', 1: '1位的中', 0: 'はずれ' };
 export const limits = { custom: 8, title: 80, option: 32 };
 const stock = new Map(rankingCards.map(card => [card.id, card]));
+export const promptKey = title => title.normalize('NFKC').replace(/\s+/gu, '');
 
 export function makeCustomCard(title, options) {
   title = title.trim();
@@ -21,7 +22,10 @@ export function newRanking(players, settings, randomIndex) {
   if (order.length < 2 || order.length > 6) throw new Error('2〜6人で遊べます。');
   const seats = Object.fromEntries(players.map(player => [player.uid, player.seat]));
   const custom = Object.fromEntries(settings.custom.map((card, index) => ['c' + index, card]));
-  const deck = rankingCards.filter(card => settings.categories.includes(card.category)).map(card => card.id);
+  const customTitles = new Set(settings.custom.map(card => promptKey(card.title)));
+  if (customTitles.size !== settings.custom.length) throw new Error('同じオリジナルお題が登録されています。');
+  const deck = rankingCards.filter(card =>
+    settings.categories.includes(card.category) && !customTitles.has(promptKey(card.title))).map(card => card.id);
   const total = order.length * settings.times;
   if (deck.length + settings.custom.length < total) throw new Error(`お題を${total}枚以上用意してください。`);
   for (let index = deck.length - 1; index > 0; index--) {

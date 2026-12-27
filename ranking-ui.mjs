@@ -1,5 +1,5 @@
 import {
-  categories, limits, makeCustomCard, outcomeLabels, packRanking, rankingCard,
+  categories, limits, makeCustomCard, outcomeLabels, packRanking, promptKey, rankingCard,
   rankingPoints, rankingStandings, roundRanking, turnAuthor, turnCount, unpackRanking
 } from './ranking-game.mjs?v=ranking';
 
@@ -83,7 +83,11 @@ export function rankingSettingsPanel(settings, start, back) {
     event.preventDefault();
     if (settings.custom.length >= limits.custom) return;
     try {
-      settings.custom.push(makeCustomCard(titleInput.value, options.map(([, input]) => input.value)));
+      const card = makeCustomCard(titleInput.value, options.map(([, input]) => input.value));
+      if (settings.custom.some(existing => promptKey(existing.title) === promptKey(card.title))) {
+        throw new Error('同じ名前のお題を登録済みです。');
+      }
+      settings.custom.push(card);
       form.reset();
       error.textContent = 'お題を追加しました。';
       updateCustomList();
@@ -200,8 +204,9 @@ export function mountRanking({ panel, names, uid, path, subscribe, read, update,
     render();
     try {
       await action();
-    } catch {
-      roundError = '反映できませんでした。最新の画面を確認して、もう一度お試しください。';
+    } catch (failure) {
+      roundError = failure instanceof Error && !failure.code ? failure.message :
+        '反映できませんでした。最新の画面を確認して、もう一度お試しください。';
     } finally {
       pending = false;
       render();
@@ -212,7 +217,11 @@ export function mountRanking({ panel, names, uid, path, subscribe, read, update,
     stopRound.forEach(stop => stop());
     stopRound = [];
     const sequence = ++indexSequence;
+    const moved = current !== undefined && current !== index;
     current = index;
+    if (moved) requestAnimationFrame(() => {
+      if (!closed && sequence === indexSequence) panel.scrollIntoView({ block: 'start' });
+    });
     board = guesses = history = undefined;
     ready = {};
     answer = {};
@@ -256,7 +265,11 @@ export function mountRanking({ panel, names, uid, path, subscribe, read, update,
         draft = [null, null, null];
         selected = undefined;
       }
+      const opened = board?.step === 0 && value.step === 1;
       board = value;
+      if (opened) requestAnimationFrame(() => {
+        if (!closed && sequence === indexSequence) panel.scrollIntoView({ block: 'start' });
+      });
       if (value.step > 0 && requestedStep === 0) watch('guesses', data => { guesses = data; });
       for (let step = Math.max(requestedStep + 1, 2); step <= value.step; step++) {
         const rank = 4 - step;
@@ -391,8 +404,7 @@ export function mountRanking({ panel, names, uid, path, subscribe, read, update,
       if (nextFlip && index === 4 - board.step) tile.classList.add('is-turning');
       row.append(tile);
     }
-    box.append(el('h3', '正解'), row, el('h3', 'みんなの予想'));
-    if (!guesses) box.append(progress('予想を読み込み中'));
+    box.append(el('h3', '正解'), row);
     const comparisons = el('div', '', 'ranking-comparisons');
     let perfect = false;
     for (const id of setup.order.filter(player => player !== board.author)) {
@@ -421,7 +433,6 @@ export function mountRanking({ panel, names, uid, path, subscribe, read, update,
       outcomePlayed = effectKey;
       feedback.pulse('perfect');
     }
-    box.append(comparisons);
     if (isHost()) {
       const controls = el('div', '', 'actions ranking-actions');
       const stillLoading = !guesses || visible.length !== board.step - 1;
@@ -432,6 +443,9 @@ export function mountRanking({ panel, names, uid, path, subscribe, read, update,
       }
       box.append(controls);
     }
+    box.append(el('h3', 'みんなの予想'));
+    if (!guesses) box.append(progress('予想を読み込み中'));
+    box.append(comparisons);
     return box;
   }
 

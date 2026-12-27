@@ -52,6 +52,11 @@ test('custom cards lead the deck and reject duplicate options', () => {
   const { setup } = newRanking(players, { times: 1, categories, custom: [card] }, () => 0);
   assert.deepEqual(rankingCard(setup, 0), { ...card, category: 'オリジナル' });
   assert.throws(() => newRanking(players, { times: 1, categories: [], custom: [card] }, () => 0));
+  assert.throws(() => newRanking(players, { times: 1, categories, custom: [card, card] }, () => 0));
+  const { setup: withCollision } = newRanking(players, {
+    times: 1, categories, custom: [{ ...card, title: rankingCards[0].title }]
+  }, () => 0);
+  assert.equal(withCollision.deck.includes(rankingCards[0].id), false);
 });
 
 test('standings award shared ranks and count exact and unordered hits', () => {
