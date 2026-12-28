@@ -78,6 +78,7 @@
 }
 .ranking-options button:hover:not(:disabled) { background: #3b4e6b; }
 .ranking-options button.is-picked { color: #302837; background: #efd6af; border-color: #efd6af; }
+.ranking-options button.is-picked:hover:not(:disabled) { background: #ffe3ae; }
 .ranking-options button span { font-size: .75rem; flex-shrink: 0; }
 .ranking-help, .ranking-progress { color: var(--dim); font-size: .88rem; }
 .ranking-readiness {

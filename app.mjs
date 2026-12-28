@@ -273,6 +273,8 @@ function openRoom(id) {
       }
       if (meta.round && meta.phase === 'play' && lastPresentation !== meta.round.id) {
         lastPresentation = meta.round.id;
+        clearTimeout(noticeTimer);
+        $('notice').hidden = true;
         playEffect('start');
       }
       watchRound(meta.round);
@@ -500,7 +502,10 @@ function watchRound(round) {
       transact: (path, change) => api.runTransaction(ref(path), change, { applyLocally: false }),
       isHost: host, online: () => online,
       missing: () => membersLoaded && Object.keys(round.roster).some(id => !people().some(player => player.uid === id)),
-      lobby: goLobby, replay: startRanking, leave
+      lobby: goLobby, replay: startRanking, leave,
+      changed: result => {
+        if ($('room-caption')) $('room-caption').textContent = result ? '結果発表' : '対戦中';
+      }
     });
     return;
   }
@@ -833,7 +838,8 @@ function render() {
   $('room-title').textContent = games[game]?.title ?? '友達を待っています';
   const scores = totals();
   const players = people();
-  if ($('room-caption')) $('room-caption').textContent = game ? (meta.phase === 'result' ? '結果発表' : '対戦中') : `ロビー · ${players.length} / 6人`;
+  const showingResult = meta.phase === 'result' || wordRound?.view()?.stage === 'result' || rankingRound?.atResults();
+  if ($('room-caption')) $('room-caption').textContent = game ? (showingResult ? '結果発表' : '対戦中') : `ロビー · ${players.length} / 6人`;
   const exact = meta.round?.meter && votes ? scoreRound(meta.round, votes).winners : [];
   $('members').replaceChildren(...players.map(player => {
     const item = element('li', '', exact.includes(player.uid) ? 'perfect-seat' : '');

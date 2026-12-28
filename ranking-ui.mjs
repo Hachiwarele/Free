@@ -114,7 +114,7 @@ export function rankingSettingsPanel(settings, start, back) {
 
 const rankKeys = ['a', 'b', 'c'];
 
-export function mountRanking({ panel, names, uid, path, subscribe, read, update, transact, isHost, online, missing, lobby, replay, leave }) {
+export function mountRanking({ panel, names, uid, path, subscribe, read, update, transact, isHost, online, missing, lobby, replay, leave, changed }) {
   const content = el('div', '', 'ranking-content');
   panel.replaceChildren(content);
   let setup, current, board, ready = {}, guesses, answer = {};
@@ -127,6 +127,7 @@ export function mountRanking({ panel, names, uid, path, subscribe, read, update,
     return node;
   };
   const statePath = index => `${path}/rounds/${index}`;
+  const atResults = () => Boolean(setup && current === turnCount(setup));
   const locked = () => ready[uid] === true;
   const interrupted = () => missing() && (!setup || current !== turnCount(setup));
   const unavailable = () => pending || !online();
@@ -444,6 +445,7 @@ export function mountRanking({ panel, names, uid, path, subscribe, read, update,
     const focus = content.contains(previous) ? previous.dataset.focus : undefined;
     const historyOpen = content.querySelector('.ranking-history')?.open;
     rendered = key;
+    changed(atResults());
     const header = el('header', '', 'play-heading ranking-header');
     header.append(gameArt('ranking', true), el('h2', '以心伝心ランキング'));
     if (setup && current != null && current < turnCount(setup)) header.append(el('b', `${current + 1} / ${turnCount(setup)}`, 'ranking-counter'));
@@ -492,6 +494,7 @@ export function mountRanking({ panel, names, uid, path, subscribe, read, update,
   render();
   return {
     refresh: render,
+    atResults,
     finished: () => Boolean(history),
     points: () => history ? Object.fromEntries(rankingStandings(setup.order, history).map(player => [player.id, player.total])) : {},
     close() {
