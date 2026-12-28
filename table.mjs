@@ -1,4 +1,5 @@
-import { decorateWord } from './shiritori.mjs?v=ng-shiritori';
+import { decorateWord } from './shiritori.mjs?v=clubhouse';
+import { reducedMotion } from './effects.mjs?v=clubhouse';
 
 export const cast = [
   ['コン','fox','#d68958','#5d8bc6','#bf6259','#94646d'],
@@ -35,7 +36,7 @@ export async function createTable(stage) {
   const renderer = new T.WebGLRenderer({canvas, antialias:true});
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
   const scene = new T.Scene();
-  scene.background = new T.Color('#555477');
+  scene.background = new T.Color('#283952');
   const camera = new T.PerspectiveCamera(42, 1, .1, 45);
   scene.add(new T.HemisphereLight('#fff0d8', '#596488', 2.15));
   const lamp = new T.DirectionalLight('#ffe0a9', 2.35);
@@ -67,10 +68,10 @@ export async function createTable(stage) {
   function disc(parent, material, radius, depth, x,y,z) {
     return piece(parent,new T.CylinderGeometry(radius,radius,depth,64),material,x,y,z);
   }
-  box(scene,mat('#82738a'),0,-.11,0,26,.2,26);
-  disc(scene,mat('#5e5273'),3.8,.018,0,.01,0);
-  disc(scene,mat('#6a5d81'),3.52,.025,0,.015,0);
-  box(scene,mat('#514f73'),0,3,-4.2,22,6,.2);
+  box(scene,mat('#576578'),0,-.11,0,26,.2,26);
+  disc(scene,mat('#415169'),3.8,.018,0,.01,0);
+  disc(scene,mat('#4d607a'),3.52,.025,0,.015,0);
+  box(scene,mat('#384761'),0,3,-4.2,22,6,.2);
   box(scene,mat('#373955'),0,.25,-4.06,22,.17,.13);
   const windowFrame=mat('#a87e77');
   const night=new T.MeshBasicMaterial({color:'#252d59'});
@@ -85,7 +86,7 @@ export async function createTable(stage) {
   const wood=mat('#925539');
   disc(scene,wood,.3,.87,0,.46,0);
   disc(scene,mat('#6d3f38'),1.58,.19,0,.91,0);
-  disc(scene,mat('#ba7c4d'),1.64,.13,0,1.05,0);
+  disc(scene,mat('#b17747'),1.64,.13,0,1.05,0);
   disc(scene,mat('#2e6b62'),1.51,.047,0,1.13,0);
   const trim=new T.TorusGeometry(1.43,.012,8,80);
   piece(scene,trim,mat('#bfca9a'),0,1.157,0).rotation.x=-Math.PI/2;
@@ -179,22 +180,6 @@ export async function createTable(stage) {
     texture.anisotropy=Math.min(renderer.capabilities.getMaxAnisotropy(),8);
     return new T.MeshBasicMaterial({map:texture,transparent:true,alphaTest:.5,side:T.DoubleSide});
   }
-  const portraitScene = new T.Scene();
-  portraitScene.background = new T.Color('#777494');
-  const portraitLamp = new T.DirectionalLight('#ffe4b7', 2.1);
-  portraitLamp.position.set(-2, 4, 3);
-  portraitScene.add(new T.HemisphereLight('#fff2db', '#7d88b0', 2), portraitLamp);
-  const portraitCamera = new T.PerspectiveCamera(32, 1, .1, 10);
-  portraitCamera.position.set(.28, 1.74, 2.15);
-  portraitCamera.lookAt(0, 1.53, 0);
-  renderer.setSize(80, 80, false);
-  const portraits = new Map(cast.map(profile => {
-    const model = friend(portraitScene, 0, 0, profile, 0, false);
-    renderer.render(portraitScene, portraitCamera);
-    portraitScene.remove(model);
-    return [profile[1], canvas.toDataURL('image/png')];
-  }));
-
   const seatGroup = new T.Group();
   const cardGroup = new T.Group();
   const handGroup = new T.Group();
@@ -213,7 +198,6 @@ export async function createTable(stage) {
   const seatedCamera = new T.Vector3(0, 2.65, 4.9);
   const seatedTarget = new T.Vector3(0, 1.21, -.12);
   const focus = new T.Vector3();
-  const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const geometry = new T.PlaneGeometry(1, 1);
   const back = cardTexture('', '', false);
   let plates = [], cards = [], seatKey, cardKey, revealKey, tween, progress = 0;
@@ -285,11 +269,11 @@ export async function createTable(stage) {
       wordCard.style.top = '48%';
       wordCard.getBoundingClientRect();
       wordCard.style.transition = '';
-      if (!motion.matches && !wordRule.hidden) {
+      if (!reducedMotion() && !wordRule.hidden) {
         wordRule.getAnimations().forEach(animation => animation.cancel());
         wordRule.animate([{ transform: 'rotateX(90deg)' }, { transform: 'rotateX(0deg)' }], { duration: 330, delay: 340, fill: 'backwards' });
       }
-    } else if (!motion.matches && view.reason === 'ng') {
+    } else if (!reducedMotion() && view.reason === 'ng') {
       wordCard.animate([
         { transform: 'scale(.75)', filter: 'brightness(1.5)' },
         { transform: 'scale(1.21)', offset: .48 },
@@ -426,7 +410,7 @@ export async function createTable(stage) {
 
   function animate(to) {
     cancelAnimationFrame(tween);
-    if (motion.matches || progress === to) {
+    if (reducedMotion() || progress === to) {
       progress = to;
       draw();
       return;
@@ -443,7 +427,6 @@ export async function createTable(stage) {
   }
 
   return {
-    portraits,
     updateStamps(stamps, ownUid) {
       viewer = ownUid;
       const keep = new Set();
@@ -507,12 +490,6 @@ export async function createTable(stage) {
       stage.classList.toggle('is-revealed', Boolean(view.reveal));
       if (view.reveal !== revealKey) {
         revealKey = view.reveal;
-        if (view.reveal) {
-          const { top, bottom } = stage.getBoundingClientRect();
-          if (bottom < 140 || top > innerHeight - 140) {
-            stage.scrollIntoView({ block: 'center', behavior: motion.matches ? 'auto' : 'smooth' });
-          }
-        }
         animate(view.reveal ? 1 : 0);
       } else {
         draw();
