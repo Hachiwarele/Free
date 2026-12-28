@@ -1,29 +1,17 @@
-.ranking-icon {
-  background: #f7c882;
-  color: #512a45;
-  font-weight: 900;
-}
+.ranking-room { max-width: 860px; margin-inline: auto; }
+.ranking-room .room-layout { grid-template-columns: minmax(0, 1fr); }
+.ranking-room .room-side { display: none; }
 
-.ranking-room .room-header { margin-bottom: 8px; }
-.ranking-room .room-header h1 { font-size: clamp(1.2rem, 4vw, 1.8rem); }
-.ranking-room .invite-details { margin-block: 8px 12px; }
-.ranking-room .players { display: none; }
 .ranking-panel, .ranking-setup {
-  --card-ink: #3d2b39;
-  --card-face: #fff1d5;
-  --ranking-border: #716686;
-  --ranking-tint: #3f3758;
+  --card-ink: #2b2b3c;
+  --card-face: #f6e8c8;
+  --ranking-border: #64748e;
+  --ranking-tint: #2c3952;
   min-width: 0;
 }
 .ranking-panel { padding: clamp(12px, 3vw, 24px); }
 .ranking-content { display: grid; gap: 14px; }
-.ranking-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-.ranking-header h2 { margin: 0; }
+.ranking-header, .ranking-setup .play-heading { color: #bfd2ea; }
 .ranking-counter {
   flex-shrink: 0;
   color: var(--accent);
@@ -31,28 +19,13 @@
   padding-inline: 4px;
 }
 .ranking-card {
-  position: relative;
-  overflow: hidden;
-  padding: clamp(17px, 4vw, 30px);
+  padding: clamp(14px, 3.4vw, 25px);
   color: var(--card-ink);
   background: var(--card-face);
-  border: 4px solid #d9946d;
-  border-radius: 12px;
-  outline: 1px solid #ad695c;
-  box-shadow: 0 4px #25253c;
+  border: 1px solid #d4af77;
+  border-left: 7px solid #bc6953;
+  border-radius: 5px;
 }
-.ranking-card::after {
-  content: '';
-  position: absolute;
-  right: -38px;
-  bottom: -59px;
-  pointer-events: none;
-  width: 150px;
-  height: 150px;
-  border: 10px double #d9946d55;
-  border-radius: 50%;
-}
-.ranking-card h3, .ranking-card p { position: relative; z-index: 1; }
 .ranking-card h3 {
   font-size: clamp(1.2rem, 4.7vw, 1.9rem);
   line-height: 1.45;
@@ -76,7 +49,7 @@
   align-content: start;
   gap: 4px;
   padding: 7px 9px;
-  border-radius: 9px;
+  border-radius: 5px;
   min-width: 0;
   background: var(--ranking-tint);
   font-size: .9rem;
@@ -100,10 +73,10 @@
   padding: 7px 10px;
   line-height: 1.35;
   overflow-wrap: anywhere;
-  background: #292d49;
+  background: #202c45;
   border-color: var(--ranking-border);
 }
-.ranking-options button:hover:not(:disabled) { background: #514669; }
+.ranking-options button:hover:not(:disabled) { background: #3b4e6b; }
 .ranking-options button.is-picked { color: #302837; background: #efd6af; border-color: #efd6af; }
 .ranking-options button span { font-size: .75rem; flex-shrink: 0; }
 .ranking-help, .ranking-progress { color: var(--dim); font-size: .88rem; }
@@ -123,7 +96,7 @@
   gap: 2px 6px;
   padding: 5px 8px;
   border-radius: 7px;
-  background: #3e4564;
+  background: #293750;
   overflow-wrap: anywhere;
   font-size: .8rem;
 }
@@ -151,9 +124,9 @@
   display: grid;
   gap: 6px;
   padding: 8px;
-  background: #272c46;
+  background: #1b263c;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 5px;
 }
 .ranking-prediction-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; }
 .ranking-prediction-head h4, .ranking-history h4 { margin: 0; overflow-wrap: anywhere; }
@@ -166,7 +139,7 @@
 }
 @keyframes ranking-perfect {
   0% { transform: scale(.97); }
-  30% { transform: scale(1.014); background: #694659; box-shadow: 0 0 13px #ffd37a80; }
+  30% { transform: scale(1.01); background: #514236; }
   100% { transform: scale(1); }
 }
 .ranking-tier.is-hit { box-shadow: inset 0 0 0 1px #b5efd5; background: #345550; }
@@ -179,30 +152,33 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.ranking-podium { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin: 0; padding: 0; }
+.ranking-podium { align-items: end; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin: 0; padding: 0; }
+.ranking-podium.is-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ranking-standing {
   display: grid;
-  align-content: start;
+  align-content: center;
+  min-height: 79px;
   padding: 9px 7px;
   gap: 3px;
-  background: #464866;
-  border-radius: 10px 10px 5px 5px;
+  background: #31415b;
+  border-radius: 5px 10px 5px 5px;
   border-top: 4px solid #a498b2;
   overflow-wrap: anywhere;
   text-align: center;
 }
-.ranking-standing.place-1 { background: #5b4350; border-color: #ffd379; grid-row: span 2; }
-.ranking-standing.place-2 { border-color: #dcd6f3; }
-.ranking-standing.place-3 { border-color: #ffb793; }
+.ranking-standing.place-1 { background: #514236; border-color: #ffd379; min-height: 122px; }
+.ranking-standing.place-2 { border-color: #dcd6f3; min-height: 108px; }
+.ranking-standing.place-3 { border-color: #ffb793; min-height: 96px; }
+.ranking-podium.has-top-three .place-1 { grid-column: 2; grid-row: 1; }
+.ranking-podium.has-top-three .place-2 { grid-column: 1; grid-row: 1; }
+.ranking-podium.has-top-three .place-3 { grid-column: 3; grid-row: 1; }
 .ranking-standing strong { color: var(--accent); font-size: clamp(1.15rem, 6vw, 1.75rem); }
 .ranking-standing small { font-size: .76rem; }
 .ranking-place { font-weight: 850; }
 .ranking-history ol { padding-inline-start: 1.2em; margin-block: 8px 0; list-style: none; }
 .ranking-history li { padding-block: 6px; border-bottom: 1px solid var(--line); }
 .ranking-history p { font-size: .82rem; overflow-wrap: anywhere; }
-.ranking-feedback, .ranking-cancel { font-size: .88rem; color: var(--dim); }
-.ranking-feedback { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 8px; }
-.ranking-feedback[open] { display: grid; }
+.ranking-cancel { font-size: .88rem; color: var(--dim); }
 .ranking-cancel button { margin-top: 6px; }
 .ranking-setup { display: grid; gap: 12px; }
 .ranking-setup h2 { margin: 0; }
@@ -214,14 +190,14 @@
   color: inherit;
   border-radius: 8px;
   border: 1px solid var(--ranking-border);
-  background: #292d49;
+  background: #202c45;
 }
 .ranking-categories {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 5px;
   padding: 6px;
   margin: 0;
   min-width: 0;

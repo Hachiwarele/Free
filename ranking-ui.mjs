@@ -1,3 +1,5 @@
+import { playEffect } from './effects.mjs?v=clubhouse';
+import { gameArt } from './presentation.mjs?v=clubhouse';
 import {
   categories, limits, makeCustomCard, outcomeLabels, packRanking, promptKey, rankingCard,
   rankingPoints, rankingStandings, roundRanking, turnAuthor, turnCount, unpackRanking
@@ -30,7 +32,9 @@ export function defaultRankingSettings() {
 
 export function rankingSettingsPanel(settings, start, back) {
   const panel = el('section', '', 'panel ranking-setup');
-  panel.append(el('h2', '以心伝心ランキング'));
+  const header = el('header', '', 'play-heading');
+  header.append(gameArt('ranking', true), el('h2', '以心伝心ランキング'));
+  panel.append(header);
   const turns = el('label', '一人あたりの出題回数');
   const select = el('select');
   for (const value of [1, 2, 3]) {
@@ -108,68 +112,11 @@ export function rankingSettingsPanel(settings, start, back) {
   return { panel, refresh(disabled) { play.disabled = disabled; } };
 }
 
-function feedbackSettings() {
-  const saved = key => {
-    try { return localStorage.getItem('ranking-' + key) !== 'off'; } catch { return true; }
-  };
-  const values = { audio: saved('audio'), vibration: saved('vibration') };
-  let context;
-  function unlock() {
-    if (!values.audio) return;
-    const Audio = window.AudioContext ?? window.webkitAudioContext;
-    if (!Audio) return;
-    try {
-      context ??= new Audio();
-      void context.resume().catch(() => {});
-    } catch {
-      // Feedback should never interrupt play.
-    }
-  }
-  function pulse(kind) {
-    if (values.vibration) navigator.vibrate?.(kind === 'perfect' ? [40, 55, 65] : 22);
-    if (!values.audio || context?.state !== 'running') return;
-    const duration = kind === 'perfect' ? 0.24 : 0.09;
-    const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * duration), context.sampleRate);
-    const wave = buffer.getChannelData(0);
-    for (let index = 0; index < wave.length; index++) {
-      const t = index / context.sampleRate;
-      const envelope = Math.exp(-t * (kind === 'perfect' ? 21 : 58));
-      wave[index] = (Math.random() * 2 - 1) * envelope * 0.13;
-    }
-    const sound = context.createBufferSource();
-    const filter = context.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = kind === 'perfect' ? 1750 : 700;
-    sound.buffer = buffer;
-    sound.connect(filter).connect(context.destination);
-    sound.start();
-  }
-  const settings = el('details', '', 'ranking-feedback');
-  settings.append(el('summary', '演出設定'));
-  for (const [key, label] of [['audio', '効果音'], ['vibration', '振動']]) {
-    const row = el('label', '', 'ranking-check');
-    const input = el('input');
-    input.type = 'checkbox';
-    input.checked = values[key];
-    input.addEventListener('change', () => {
-      values[key] = input.checked;
-      try { localStorage.setItem('ranking-' + key, input.checked ? 'on' : 'off'); } catch {}
-      if (key === 'audio' && input.checked) unlock();
-    });
-    row.append(input, document.createTextNode(label));
-    settings.append(row);
-  }
-  return { settings, unlock, pulse, close() { if (context) void context.close().catch(() => {}); } };
-}
-
 const rankKeys = ['a', 'b', 'c'];
 
 export function mountRanking({ panel, names, uid, path, subscribe, read, update, transact, isHost, online, missing, lobby, replay, leave }) {
-  const feedback = feedbackSettings();
   const content = el('div', '', 'ranking-content');
-  panel.replaceChildren(content, feedback.settings);
-  panel.addEventListener('pointerdown', feedback.unlock);
-  panel.addEventListener('keydown', feedback.unlock);
+  panel.replaceChildren(content);
   let setup, current, board, ready = {}, guesses, answer = {};
   let draft = [null, null, null], selected, rendered, roundError, indexSequence = 0;
   let pending = false, closed = false, history, error, animated = '', outcomePlayed = '';
@@ -200,7 +147,6 @@ export function mountRanking({ panel, names, uid, path, subscribe, read, update,
     if (unavailable()) return;
     pending = true;
     roundError = undefined;
-    feedback.unlock();
     render();
     try {
       await action();
@@ -295,7 +241,6 @@ export function mountRanking({ panel, names, uid, path, subscribe, read, update,
       draft[slot] = choice;
       selected = undefined;
     }
-    feedback.pulse('tap');
     render();
   }
 
@@ -317,6 +262,7 @@ export function mountRanking({ panel, names, uid, path, subscribe, read, update,
     const ballot = packRanking(draft, board.draw);
     const to = board.author === uid ? '/answer' : '/guesses/' + uid;
     await update({ [base + to]: ballot, [`${base}/ready/${uid}`]: true });
+    playEffect('lock');
   }
 
   function changeBoard(changes) {
@@ -395,7 +341,7 @@ export function mountRanking({ panel, names, uid, path, subscribe, read, update,
     const effectKey = `${current}/${board.step}/${visible.length}`;
     const nextFlip = board.step >= 2 && visible.length === board.step - 1 && animated !== effectKey;
     if (nextFlip) {
-      if (animated || board.step === 2) feedback.pulse('flip');
+      if (animated || board.step === 2) playEffect('flip');
       animated = effectKey;
     }
     for (const index of [2, 1, 0]) {
@@ -431,7 +377,7 @@ export function mountRanking({ panel, names, uid, path, subscribe, read, update,
     }
     if (perfect && outcomePlayed !== effectKey) {
       outcomePlayed = effectKey;
-      feedback.pulse('perfect');
+      playEffect('perfect');
     }
     if (isHost()) {
       const controls = el('div', '', 'actions ranking-actions');
@@ -459,6 +405,8 @@ export function mountRanking({ panel, names, uid, path, subscribe, read, update,
     }
     const standings = rankingStandings(setup.order, history);
     const podium = el('ol', '', 'ranking-podium');
+    podium.classList.toggle('is-pair', standings.length === 2);
+    podium.classList.toggle('has-top-three', standings[0]?.place === 1 && standings[1]?.place === 2 && standings[2]?.place === 3);
     for (const result of standings) {
       const item = el('li', '', `ranking-standing place-${result.place}`);
       const points = el('strong', `${result.total}点`);
@@ -496,8 +444,8 @@ export function mountRanking({ panel, names, uid, path, subscribe, read, update,
     const focus = content.contains(previous) ? previous.dataset.focus : undefined;
     const historyOpen = content.querySelector('.ranking-history')?.open;
     rendered = key;
-    const header = el('header', '', 'ranking-header');
-    header.append(el('h2', '以心伝心ランキング'));
+    const header = el('header', '', 'play-heading ranking-header');
+    header.append(gameArt('ranking', true), el('h2', '以心伝心ランキング'));
     if (setup && current != null && current < turnCount(setup)) header.append(el('b', `${current + 1} / ${turnCount(setup)}`, 'ranking-counter'));
     content.replaceChildren(header);
     if (!online()) content.append(progress('再接続中です。'));
@@ -549,9 +497,6 @@ export function mountRanking({ panel, names, uid, path, subscribe, read, update,
     close() {
       closed = true;
       [...stop, ...stopRound].forEach(unsubscribe => unsubscribe());
-      panel.removeEventListener('pointerdown', feedback.unlock);
-      panel.removeEventListener('keydown', feedback.unlock);
-      feedback.close();
       panel.replaceChildren();
     }
   };

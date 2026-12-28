@@ -1,3 +1,5 @@
+import { playEffect } from './effects.mjs?v=clubhouse';
+import { gameArt } from './presentation.mjs?v=clubhouse';
 const starterLetters = [...'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわ'];
 const smallKana = Object.fromEntries([... 'ぁぃぅぇぉゃゅょっゎゕゖ'].map((character, index) => [character, 'あいうえおやゆよつわかけ'[index]]));
 const voicedKana = /[がぎぐげござじずぜぞだぢづでどばびぶべぼゔ]/u;
@@ -245,6 +247,7 @@ export function createWordRound({ panel, round, uid, paths, subscribe, read, wri
         } else {
           await write(`${game}/answers/${state.turn}`, word);
         }
+        playEffect('lock');
         draft = '';
       } catch (error) {
         if (!closed && data?.state.stage === state.stage && data?.state.turn === state.turn && input?.isConnected) {
@@ -267,7 +270,12 @@ export function createWordRound({ panel, round, uid, paths, subscribe, read, wri
       return;
     }
     const time = now();
-    if (timerText) timerText.textContent = `${Math.max(0, Math.min(30, Math.ceil((state.deadline - time) / 1000)))}秒`;
+    if (timerText) {
+      const seconds = Math.max(0, Math.min(30, Math.ceil((state.deadline - time) / 1000)));
+      const label = time < state.startsAt ? 'まもなく開始' : `${seconds}秒`;
+      if (timerText.textContent !== label) timerText.textContent = label;
+      timerText.classList.toggle('is-low', seconds <= 5);
+    }
     if (input) {
       const canType = ownTurn(state) && !answerFor(state) && time < state.deadline;
       input.disabled = !canType;
@@ -289,7 +297,7 @@ export function createWordRound({ panel, round, uid, paths, subscribe, read, wri
       input = send = errorText = timerText = undefined;
       actionKey = key;
       const head = el('div', '', 'word-panel-head');
-      head.append(el('h2', 'NGしりとり'), el('span', wordModes[round.wordMode], 'word-mode'));
+      head.append(gameArt('shiritori', true), el('h2', 'NGしりとり'), el('span', wordModes[round.wordMode], 'word-mode'));
       const body = el('div', '', 'word-content');
       panel.replaceChildren(head, body);
       if (state.stage === 'setup') {
@@ -316,6 +324,7 @@ export function createWordRound({ panel, round, uid, paths, subscribe, read, wri
         const reason = state.reason === 'timeout' ? '時間切れ！'
           : state.reason === 'ending' ? '「ん」か「を」で終わった！'
             : self ? '自分のNGを踏んだ！' : 'NGワードを踏んだ！';
+        playEffect(state.seats[state.actor] === uid ? 'end' : 'result');
         const resultName = el('h3', reason, 'word-result-title');
         body.append(resultName, el('p', `${name(state.actor)}さんの負け`));
         if (state.word) {
