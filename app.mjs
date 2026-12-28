@@ -1,10 +1,14 @@
+import { playEffect, setupEffects } from './effects.mjs?v=clubhouse';
+import { avatarImage, gameArt, gameOrder, openRules, playerRange } from './presentation.mjs?v=clubhouse';
 import config from './firebase-config.mjs';
-import { games, hands, meterSeriesScores, preparedHint, preparedHintCount, roundPoints, scoreRound } from './games.mjs?v=ng-shiritori';
-import { avatarProfile, cast, createTable } from './table.mjs?v=ng-shiritori';
-import { createWordRound, newWordGame, secretPath, wordModes, wordPath } from './shiritori.mjs?v=word-lobby-2';
+import { newRanking } from './ranking-game.mjs?v=ranking';
+import { defaultRankingSettings, mountRanking, rankingSettingsPanel } from './ranking-ui.mjs?v=clubhouse';
+import { games, hands, meterSeriesScores, preparedHint, preparedHintCount, roundPoints, scoreRound } from './games.mjs?v=clubhouse';
+import { avatarProfile, cast, createTable } from './table.mjs?v=clubhouse';
+import { createWordRound, newWordGame, secretPath, wordModes, wordPath } from './shiritori.mjs?v=clubhouse';
 
 const $ = id => document.getElementById(id);
-const pageBuild = 'lobby-picks';
+const pageBuild = 'clubhouse';
 const codePattern = /^[0-9a-f]{22}$/;
 const shortCodePattern = /^[0-9]{4}$/;
 const codeDuration = 10 * 60 * 1000;
@@ -22,8 +26,10 @@ let serverOffset = 0;
 let codeTimer;
 let issuingCode = false;
 let online = false, roundStamps = {}, stampPending, nextStampAt = 0, stampTimer, stampFeedKey;
-let table;
+let table, tableLoading, lastPresentation;
 let wordRound;
+let rankingRound, rankingSetup, membersLoaded = false;
+let rankingSettings = defaultRankingSettings();
 let resumeChecked = false;
 let lobbyPicks = {}, lobbyPickAccess = null, pendingLobbyPick;
 let avatar = 'cat';
@@ -64,6 +70,19 @@ function mountWordUi() {
 }
 
 const wordPanel = mountWordUi();
+const rankingPanel = $('ranking-panel') ?? element('section', '', 'panel ranking-panel');
+if (!rankingPanel.isConnected) {
+  rankingPanel.hidden = true;
+  rankingPanel.setAttribute('aria-label', '以心伝心ランキング');
+  $('game-table').after(rankingPanel);
+}
+if (!document.querySelector('link[href^="./ranking.css"]')) {
+  const link = element('link');
+  link.rel = 'stylesheet';
+  link.href = './ranking.css?v=clubhouse';
+  document.head.append(link);
+}
+setupEffects();
 
 function button(label, action, primary = false) {
   const node = element('button', label, primary ? 'primary' : '');
@@ -100,17 +119,26 @@ function catalog(lobby = false) {
   const grid = element('div', '', lobby ? 'games lobby-games' : 'games');
   const canStart = lobby && host();
   const playerCount = canStart ? people().length : 0;
-  for (const [key, game] of Object.entries(games)) {
+  for (const key of gameOrder) {
+    const game = games[key];
     const tile = element('article', '', 'game');
+    tile.dataset.game = key;
+    const art = element('div', '', 'game-art');
+    art.append(gameArt(key));
+    const copy = element('div', '', 'game-copy');
+    const rules = element('button', 'ルール', 'quiet rules-link');
+    rules.type = 'button';
+    rules.setAttribute('aria-label', game.title + 'のルール');
+    rules.addEventListener('click', () => openRules(key));
+    const info = element('div', '', 'game-info');
+    info.append(element('span', playerRange(key)), rules);
+    copy.append(element('h3', game.title), element('p', game.description), info);
+    tile.append(art, copy);
     if (lobby) {
-      tile.dataset.game = key;
       const votes = element('div', '', 'lobby-pick-list');
       votes.setAttribute('aria-label', 'このゲームを希望している人');
-      tile.append(votes);
+      copy.append(votes);
     }
-    const icon = element('span', game.icon, `icon ${game.tone}`);
-    icon.setAttribute('aria-hidden', 'true');
-    tile.append(icon, element('h3', game.title), element('p', game.description));
     if (lobby) {
       const pick = element('button', '🙋 これやりたい！', 'lobby-pick');
       pick.type = 'button';
@@ -118,7 +146,7 @@ function catalog(lobby = false) {
       pick.setAttribute('aria-pressed', 'false');
       pick.hidden = true;
       pick.addEventListener('click', () => sendLobbyPick(key));
-      tile.append(pick);
+      copy.append(pick);
     }
     if (canStart) {
       const actions = element('div', '', 'word-mode-choices');
@@ -129,12 +157,12 @@ function catalog(lobby = false) {
           actions.append(choice);
         }
       } else {
-        const start = button('始める', () => startRound(key), true);
+        const start = button('始める', key === 'ranking' ? chooseRanking : () => startRound(key), true);
         start.setAttribute('aria-label', `${game.title}を始める`);
         start.disabled = busy || playerCount < 2;
         actions.append(start);
       }
-      tile.append(actions);
+      copy.append(actions);
     }
     grid.append(tile);
   }
@@ -149,6 +177,7 @@ const metaPath = () => `partyRooms/${roomId}`;
 const memberPath = () => `partySeats/${roomId}`;
 const lobbyPickPath = () => `partyPicks/${roomId}`;
 const signalPath = round => `partySignals/${roomId}/${round.id}`;
+const rankingPath = round => `partyRanking/${roomId}/${round.id}`;
 const ballotPath = round => `partyBallots/${roomId}/${round.id}`;
 const ref = path => api.ref(db, path);
 const read = async path => (await api.get(ref(path))).val();
@@ -161,7 +190,7 @@ function totals() {
       if (points) scores[id] = (scores[id] ?? 0) + points;
     }
   }
-  for (const [id, points] of Object.entries(wordRound?.points() ?? {})) {
+  for (const [id, points] of Object.entries(wordRound?.points() ?? rankingRound?.points() ?? {})) {
     if (points) scores[id] = (scores[id] ?? 0) + points;
   }
   return scores;
@@ -226,6 +255,12 @@ function openRoom(id) {
   roomId = id;
   $('room').hidden = false;
   $('home').hidden = true;
+  $('room-title').textContent = '部屋を開いています';
+  $('room').dataset.phase = 'loading';
+  $('room-body').replaceChildren(element('p', '部屋を読み込んでいます…', 'loading'));
+  if ($('room-caption')) $('room-caption').textContent = '';
+  $('room-title').focus({ preventScroll: true });
+  window.scrollTo(0, 0);
   $('invite-url').textContent = invitation();
   history.replaceState(null, '', invitation());
   unsubscribeRoom = [
@@ -236,11 +271,18 @@ function openRoom(id) {
         notify('部屋が閉じられました。');
         return;
       }
+      if (meta.round && meta.phase === 'play' && lastPresentation !== meta.round.id) {
+        lastPresentation = meta.round.id;
+        clearTimeout(noticeTimer);
+        $('notice').hidden = true;
+        playEffect('start');
+      }
       watchRound(meta.round);
       render();
     }, reconnectedError),
     watchScoped(memberPath(), snapshot => {
       members = snapshot.val() ?? {};
+      membersLoaded = true;
       render();
     }),
     api.onValue(ref(lobbyPickPath()), snapshot => {
@@ -442,8 +484,31 @@ function watchRound(round) {
   wordRound?.close();
   wordRound = undefined;
   wordPanel.hidden = round?.game !== 'shiritori';
+  rankingRound?.close();
+  rankingRound = undefined;
+  rankingPanel.hidden = round?.game !== 'ranking';
+  if (round) rankingSetup = undefined;
   if (!round) return;
   const id = roomId;
+  if (round.game === 'ranking') {
+    if (!Object.hasOwn(round.roster, uid)) {
+      rankingPanel.textContent = 'この試合は観戦中です。';
+      return;
+    }
+    rankingRound = mountRanking({
+      panel: rankingPanel, names: round.roster, uid, path: rankingPath(round),
+      subscribe: (path, change, error) => api.onValue(ref(path), snapshot => change(snapshot.val()), error),
+      read, update: changes => api.update(ref('/'), changes),
+      transact: (path, change) => api.runTransaction(ref(path), change, { applyLocally: false }),
+      isHost: host, online: () => online,
+      missing: () => membersLoaded && Object.keys(round.roster).some(id => !people().some(player => player.uid === id)),
+      lobby: goLobby, replay: startRanking, leave,
+      changed: result => {
+        if ($('room-caption')) $('room-caption').textContent = result ? '結果発表' : '対戦中';
+      }
+    });
+    return;
+  }
   unsubscribeRound.push(watchScoped(signalPath(round), snapshot => {
     const { stamps, ...progress } = snapshot.val() ?? {};
     const changed = JSON.stringify(progress) !== JSON.stringify(signals);
@@ -474,6 +539,33 @@ function watchRound(round) {
       if (roomId === id && watchedRound === key) reconnectedError(error);
     });
   }
+}
+
+function chooseRanking() {
+  if (!host() || meta.phase !== 'lobby') return;
+  rankingSetup = rankingSettingsPanel(rankingSettings, () => run(startRanking), () => {
+    rankingSetup = undefined;
+    render();
+  });
+}
+
+async function startRanking(settings = rankingSettings) {
+  if (!host() || !(meta.phase === 'lobby' || rankingRound?.finished())) return;
+  if (!online) throw new Error('接続が戻ってから始めてください。');
+  const players = [...new Map(Object.entries(members).filter(([, player]) => player)
+    .map(([seat, player]) => [player.uid, { ...player, seat }])).values()];
+  const roster = Object.fromEntries(players.map(player => [player.uid, player.name]));
+  const round = { id: randomHex(10), game: 'ranking', roster };
+  const data = newRanking(players, settings, max => crypto.getRandomValues(new Uint32Array(1))[0] % max);
+  const path = rankingPath(round);
+  const changes = {
+    [`${metaPath()}/phase`]: 'play', [`${metaPath()}/round`]: round, [`${metaPath()}/scores`]: totals(),
+    [path + '/setup']: data.setup,
+    [path + '/current']: data.current,
+    [path + '/rounds/0/board']: data.rounds[0].board
+  };
+  if (meta.round?.game === 'ranking') Object.assign(changes, roundDeletes(meta.round));
+  await updateAndClearPicks(changes);
 }
 
 async function startWordGame(mode) {
@@ -543,6 +635,7 @@ async function clearRound(round) {
 }
 
 function roundDeletes(round) {
+  if (round.game === 'ranking') return { [rankingPath(round)]: null };
   const changes = { [signalPath(round)]: null, [ballotPath(round)]: null };
   if (round.game === 'shiritori') {
     changes[wordPath(roomId, round)] = null;
@@ -554,10 +647,12 @@ function roundDeletes(round) {
 async function goLobby() {
   if (!host()) return;
   const previousRound = meta.round;
-  await updateAndClearPicks({
+  const changes = {
     [`${metaPath()}/phase`]: 'lobby', [`${metaPath()}/round`]: null, [`${metaPath()}/scores`]: totals()
-  });
-  if (previousRound) await clearRound(previousRound);
+  };
+  if (previousRound?.game === 'ranking') Object.assign(changes, roundDeletes(previousRound));
+  await updateAndClearPicks(changes);
+  if (previousRound && previousRound.game !== 'ranking') await clearRound(previousRound);
 }
 
 async function submit(round, value, clue) {
@@ -568,6 +663,7 @@ async function submit(round, value, clue) {
   };
   if (clue) changes[`${signalPath(round)}/clue`] = clue;
   await api.update(ref('/'), changes);
+  playEffect('lock');
   draft = '';
 }
 
@@ -609,11 +705,15 @@ function renderRound(body, round) {
   const ids = Object.keys(round.roster);
   const ready = ids.filter(id => signals.ready?.[id]);
   const panel = element('section', '', 'panel round');
-  panel.append(element('h2', game.title));
+  panel.dataset.game = round.game;
+  panel.dataset.phase = meta.phase;
+  const heading = element('header', '', 'play-heading');
+  heading.append(gameArt(round.game, true), element('h2', game.title));
+  if (round.meter) heading.append(element('p', `第${round.meter.number}問 / 全${round.meter.length}問`, 'round-counter'));
+  panel.append(heading);
   const auto = round.meter?.hint !== undefined;
   const clue = auto ? preparedHint(round)?.clue : signals.clue;
-  if (round.meter) panel.append(element('p', `第${round.meter.number}問 / 全${round.meter.length}問`, 'muted'));
-  if (round.prompt) panel.append(element('h3', round.prompt));
+  if (round.prompt) panel.append(element('h3', round.prompt, 'round-prompt'));
   body.append(panel);
   if (meta.phase === 'result') {
     if (!votes) {
@@ -622,17 +722,25 @@ function renderRound(body, round) {
       return;
     }
     const result = scoreRound(round, votes);
-    panel.append(element('p', result.summary));
+    panel.append(element('h3', result.summary, 'round-result'));
     if (clue) panel.append(element('p', `ヒント：${clue}`, 'muted'));
     const gains = roundPoints(result);
-    const list = element('ul', '', 'results');
+    const list = element('ul', '', 'results score-list');
     for (const id of ids) {
       const answer = round.game === 'rps' ? hands[votes[id]] : votes[id];
       const answerText = round.meter && id === round.author ? '出題者' : answer ?? '未回答';
-      const points = round.meter || gains[id] ? `　+${gains[id] ?? 0}点` : '';
-      list.append(element('li', `${round.roster[id]}　${answerText}${points}`, result.target && result.winners.includes(id) ? 'meter-exact' : ''));
+      const points = gains[id] ?? 0;
+      const row = element('li', '', result.winners.includes(id) ? 'is-scored' : '');
+      row.append(element('span', round.roster[id], 'score-name'), element('strong', answerText, 'score-answer'),
+        element('span', `${points ? '+' : ''}${points}点`, 'score-value'));
+      list.append(row);
     }
     panel.append(list);
+    const presented = `${round.id}/${meta.phase}`;
+    if (lastPresentation !== presented) {
+      lastPresentation = presented;
+      playEffect(result.winners.includes(uid) ? 'result' : 'flip');
+    }
     const finished = round.meter?.number === round.meter?.length;
     if (round.meter) {
       const scores = meterSeriesScores(round, result);
@@ -665,7 +773,14 @@ function renderRound(body, round) {
   }
 
   const active = Object.hasOwn(round.roster, uid);
-  panel.append(element('p', `回答済み ${ready.length} / ${ids.length} 人`, 'muted'));
+  const progress = element('div', '', 'round-progress');
+  progress.append(element('p', `回答済み ${ready.length} / ${ids.length} 人`));
+  const bar = element('progress');
+  bar.max = ids.length;
+  bar.value = ready.length;
+  bar.setAttribute('aria-label', '回答の進み具合');
+  progress.append(bar);
+  panel.append(progress);
   if (round.game === 'meter') {
     const scoring = !round.meter ? '予想の中央値が正解から1以内なら全員に1点。'
       : auto ? '共通ヒントから二人で予想。ぴったり3点、1違い2点、2違い1点。'
@@ -687,9 +802,17 @@ function renderRound(body, round) {
   } else if (round.game === 'meter' && !clue) {
     panel.append(element('p', `${round.roster[round.author]}さんがヒントを考えています。`));
   } else {
-    const choices = element('div', '', 'choices');
+    const choices = element('div', '', `choices choices-${round.game}`);
     const options = round.game === 'rps' ? Object.entries(hands) : Array.from({ length: 10 }, (_, index) => [index + 1, String(index + 1)]);
-    for (const [value, label] of options) choices.append(button(label, () => submit(round, value)));
+    for (const [value, label] of options) {
+      const choice = button(label, () => submit(round, value));
+      if (round.game === 'rps') {
+        const [hand, name] = label.split(' ');
+        choice.replaceChildren(element('span', hand, 'hand-symbol'), element('span', name));
+        choice.firstChild.setAttribute('aria-hidden', 'true');
+      }
+      choices.append(choice);
+    }
     panel.append(choices);
   }
 
@@ -708,25 +831,42 @@ function render() {
   const body = $('room-body');
   const focused = document.activeElement?.id === 'round-input';
   const cursor = focused ? document.activeElement.selectionStart : null;
-  $('room-title').textContent = meta.phase === 'lobby' ? '友達を待っています' : 'みんなで対戦中';
+  const game = meta.round?.game;
+  const room = $('room');
+  room.dataset.phase = meta.phase;
+  room.dataset.game = game ?? '';
+  $('room-title').textContent = games[game]?.title ?? '友達を待っています';
   const scores = totals();
   const players = people();
+  const showingResult = meta.phase === 'result' || wordRound?.view()?.stage === 'result' || rankingRound?.atResults();
+  if ($('room-caption')) $('room-caption').textContent = game ? (showingResult ? '結果発表' : '対戦中') : `ロビー · ${players.length} / 6人`;
   const exact = meta.round?.meter && votes ? scoreRound(meta.round, votes).winners : [];
   $('members').replaceChildren(...players.map(player => {
     const item = element('li', '', exact.includes(player.uid) ? 'perfect-seat' : '');
-    const portrait = table?.portraits.get(avatarProfile(player.avatar ?? (player.uid === uid ? avatar : undefined))[1]);
-    if (portrait) {
-      const image = element('img');
-      image.alt = '';
-      image.src = portrait;
-      item.append(image);
-    }
-    item.append(document.createTextNode(`${player.name}${player.uid === meta.host ? '・部屋主' : ''}${player.uid === uid ? '（自分）' : ''} · ${scores[player.uid] ?? 0}点`));
+    const image = element('img');
+    image.alt = '';
+    image.width = image.height = 48;
+    image.src = avatarImage(avatarProfile(player.avatar ?? (player.uid === uid ? avatar : undefined))[1]);
+    const details = element('div', '', 'member-details');
+    details.append(element('strong', player.name));
+    const role = [player.uid === meta.host ? '部屋主' : '', player.uid === uid ? '自分' : ''].filter(Boolean);
+    if (role.length) details.append(element('small', role.join(' · ')));
+    item.append(image, details, element('b', `${scores[player.uid] ?? 0}点`, 'member-score'));
     return item;
   }));
   renderTable(players);
   renderStamps();
+  $('room').classList.toggle('ranking-room', meta.round?.game === 'ranking');
+  if (rankingSetup && meta.phase === 'lobby') {
+    rankingSetup.refresh(busy || !online || players.length < 2);
+    if (body.firstChild !== rankingSetup.panel) body.replaceChildren(rankingSetup.panel);
+    return;
+  }
   body.replaceChildren();
+  if (meta.round?.game === 'ranking') {
+    rankingRound?.refresh();
+    return;
+  }
   if (meta.round && meta.round.game !== 'shiritori') renderRound(body, meta.round);
   else if (meta.round?.game === 'shiritori') {
     if (!wordRound && !Object.hasOwn(meta.round.roster, uid)) {
@@ -734,7 +874,7 @@ function render() {
     }
   }
   else {
-    body.append(element('h2', host() ? 'ゲームを選ぶ' : '遊べるゲーム'));
+    body.append(element('h2', host() ? 'ゲームを選ぶ' : '遊べるゲーム', 'lobby-title'));
     if (host() && players.length < 2) body.append(element('p', '招待リンクを送って、２人以上で始めましょう。', 'muted'));
     body.append(catalog(true));
     renderLobbyPicks();
@@ -753,7 +893,7 @@ function playerStampSeat() {
 function renderStamps() {
   clearTimeout(stampTimer);
   const tools = $('stamp-tools');
-  const active = Boolean(roomId && meta?.round && (meta.round.game !== 'shiritori' || wordRound?.view()));
+  const active = Boolean(roomId && meta?.round && meta.round.game !== 'ranking' && (meta.round.game !== 'shiritori' || wordRound?.view()));
   tools.hidden = !active;
   if (!active) {
     $('stamp-feed').replaceChildren();
@@ -815,8 +955,15 @@ async function sendStamp(kind) {
 }
 
 function renderTable(players) {
-  if (!table) return;
   const round = meta.round;
+  if (round?.game === 'ranking') {
+    table?.update(null);
+    return;
+  }
+  if (!table) {
+    loadTable();
+    return;
+  }
   const result = round && votes ? scoreRound(round, votes) : null;
   const word = wordRound?.view();
   const cards = round ? Object.entries(round.roster).filter(([id]) => !round.meter || id !== round.author).map(([id, name]) => ({
@@ -846,6 +993,13 @@ function showHome() {
   wordRound?.close();
   wordRound = undefined;
   wordPanel.hidden = true;
+  rankingRound?.close();
+  rankingRound = rankingSetup = undefined;
+  rankingPanel.hidden = true;
+  $('room').classList.remove('ranking-room');
+  $('leave-dialog')?.close();
+  lastPresentation = undefined;
+  membersLoaded = false;
   roomId = meta = watchedRound = undefined;
   members = {};
   lobbyPicks = {};
@@ -867,6 +1021,32 @@ function showHome() {
 
 async function leave() {
   if (!roomId) return;
+  if (host() && meta.round?.game === 'ranking') {
+    const round = meta.round;
+    const scores = totals();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const seats = Object.entries(await read(memberPath()) ?? {});
+      const successor = seats.find(([, player]) => player.uid !== uid)?.[1];
+      if (!successor) break;
+      const changes = {
+        [`${metaPath()}/host`]: successor.uid,
+        [`${metaPath()}/phase`]: 'lobby',
+        [`${metaPath()}/round`]: null,
+        [`${metaPath()}/scores`]: scores,
+        ...roundDeletes(round)
+      };
+      for (const [slot, player] of seats) {
+        if (player.uid === uid) changes[`${memberPath()}/${slot}`] = null;
+      }
+      try {
+        await updateAndClearPicks(changes);
+        showHome();
+        return;
+      } catch (error) {
+        if (!denied(error) || !host() || meta?.round?.id !== round.id || attempt === 1) throw error;
+      }
+    }
+  }
   if (host()) {
     const changes = { [metaPath()]: null, [memberPath()]: null };
     if (meta.round) Object.assign(changes, roundDeletes(meta.round));
@@ -891,9 +1071,16 @@ const avatarButtons = new Map(cast.map(([label, id]) => {
   const choice = element('button', label);
   choice.type = 'button';
   choice.setAttribute('aria-pressed', String(avatar === id));
+  const img = element('img');
+  img.alt = '';
+  img.width = img.height = 52;
+  img.src = avatarImage(id);
+  img.loading = 'lazy';
+  choice.prepend(img);
   choice.addEventListener('click', () => {
     avatar = id;
-    for (const [key, option] of avatarButtons) option.setAttribute('aria-pressed', String(key === id));
+    for (const [key, option] of avatarButtons) option.setAttribute('aria-pressed', String(avatar === key));
+    updateAvatar();
     try {
       localStorage.setItem('party-avatar', id);
     } catch {
@@ -903,16 +1090,34 @@ const avatarButtons = new Map(cast.map(([label, id]) => {
   $('avatar-choices').append(choice);
   return [id, choice];
 }));
-createTable($('game-table')).then(scene => {
-  table = scene;
-  for (const [id, choice] of avatarButtons) {
-    const img = element('img');
-    img.alt = '';
-    img.src = scene.portraits.get(id);
-    choice.prepend(img);
-  }
-  render();
-}).catch(error => console.info('3D table unavailable', error));
+
+function updateAvatar() {
+  const control = $('avatar-open');
+  if (!control) return;
+  control.querySelector('img').src = avatarImage(avatar);
+  control.setAttribute('aria-label', `キャラクターを選ぶ（${avatarProfile(avatar)[0]}）`);
+}
+updateAvatar();
+
+function loadTable() {
+  tableLoading ??= createTable($('game-table')).then(scene => {
+    table = scene;
+    render();
+  }).catch(error => console.info('3D table unavailable', error));
+}
+
+for (const trigger of document.querySelectorAll('[data-open]')) {
+  trigger.addEventListener('click', () => $(trigger.dataset.open)?.showModal());
+}
+$('help-button')?.addEventListener('click', () => openRules(meta?.round?.game));
+document.querySelector('.title-actions')?.addEventListener('click', event => {
+  const action = event.target.closest('[data-entry]');
+  if (!action) return;
+  event.preventDefault();
+  const field = action.dataset.entry === 'join' && $('nickname').value.trim() ? $('code') : $('nickname');
+  $('entry').scrollIntoView({ block: 'center' });
+  field.focus({ preventScroll: true });
+});
 $('code').value = inviteCode;
 $('create').disabled = $('join').disabled = true;
 $('entry').addEventListener('submit', event => {
@@ -935,12 +1140,33 @@ $('issue-code').addEventListener('click', () => run(issueCode));
 $('revoke-code').addEventListener('click', () => run(async () => {
   if (host() && meta.phase === 'lobby') await write(`${metaPath()}/invite`, null);
 }));
-$('leave').addEventListener('click', () => run(leave));
+$('leave').addEventListener('click', () => {
+  const dialog = $('leave-dialog');
+  if (!dialog) return run(leave);
+  $('leave-impact').textContent = host()
+    ? meta?.round?.game === 'ranking' && people().length > 1 ? '残った参加者に部屋主を引き継ぎます。' : '部屋主が退出すると部屋が閉じます。'
+    : '';
+  dialog.returnValue = 'cancel';
+  dialog.showModal();
+});
+$('leave-dialog')?.addEventListener('close', event => {
+  if (event.target.returnValue === 'leave') void run(leave);
+});
+function connectionState(state, label) {
+  $('connection').dataset.state = state;
+  $('connection').textContent = label;
+}
+function connectionError(label, detail) {
+  connectionState('offline', label);
+  if (!$('entry-error')) return notify(detail);
+  $('entry-error-text').textContent = detail;
+  $('entry-error').hidden = false;
+}
+$('retry-connection')?.addEventListener('click', () => location.reload());
 
 async function connect() {
   if (!config.apiKey || !config.databaseURL || !config.projectId || !config.appId) {
-    $('connection').textContent = 'オンライン設定待ち';
-    notify('オンラインで遊ぶにはFirebaseの接続設定が必要です。');
+    connectionError('オンライン設定待ち', 'オンラインで遊ぶにはFirebaseの接続設定が必要です。');
     return;
   }
   try {
@@ -963,15 +1189,15 @@ async function connect() {
     api.onValue(ref('.info/connected'), snapshot => {
       online = snapshot.val() === true;
       $('create').disabled = $('join').disabled = !online;
-      $('connection').textContent = online ? 'オンライン' : '再接続中';
+      connectionState(online ? 'online' : 'offline', online ? 'オンライン' : '再接続中');
       renderStamps();
       renderLobbyPicks();
+      if (rankingRound || rankingSetup) render();
       if (online) void resumeInvitation();
     });
   } catch (error) {
     console.error(error);
-    $('connection').textContent = '接続できません';
-    notify('Firebaseに接続できません。接続設定と匿名認証を確認してください。');
+    connectionError('接続できません', 'Firebaseに接続できません。接続設定と匿名認証を確認してください。');
   }
 }
 

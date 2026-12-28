@@ -2,80 +2,148 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#242944">
-  <meta name="description" content="友達を招待して遊べるオンラインミニゲーム。">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#151c30">
+  <meta name="description" content="友達や家族と2〜6人で遊べるオンラインパーティーゲーム。">
   <title>よなよな遊び場</title>
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./style.css?v=lobby-picks">
+  <link rel="icon" href="./assets/moon.webp">
+  <link rel="stylesheet" href="./style.css?v=clubhouse">
+  <link rel="stylesheet" href="./ranking.css?v=clubhouse">
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="./"><span aria-hidden="true">✦</span> よなよな遊び場</a>
-    <p id="connection" role="status" class="status">接続を準備中</p>
+    <div class="top-inner">
+      <a class="brand" href="./"><img alt="" width="35" height="35" src="./assets/moon.webp"><span>よなよな遊び場</span></a>
+      <nav class="top-tools" aria-label="サイトメニュー">
+        <button id="help-button" type="button" class="quiet">遊び方</button>
+        <button type="button" class="quiet" data-open="effects-dialog">演出設定</button>
+      </nav>
+      <p id="connection" role="status" class="status" data-state="loading">接続を準備中</p>
+    </div>
   </header>
   <main>
     <section id="home">
-      <form id="entry" class="panel entry">
-        <h1>テーブルにつく</h1>
-        <div>
-          <label for="nickname">ニックネーム</label>
-          <input id="nickname" required maxlength="16" autocomplete="nickname" placeholder="例：はちわれ">
+      <section class="title-screen" aria-labelledby="title">
+        <picture class="title-art">
+          <source media="(max-width: 650px)" srcset="./assets/yonayona-small.webp">
+          <img src="./assets/yonayona.webp" width="1200" height="800" fetchpriority="high" alt="">
+        </picture>
+        <div class="title-copy">
+          <h1 id="title">よなよな<br>遊び場</h1>
+          <p>友達と遊べる、夜のゲーム卓。</p>
+          <nav class="title-actions" aria-label="遊び始める">
+            <a href="#entry" data-entry="create">部屋をつくる</a>
+            <a href="#entry" data-entry="join">招待から参加</a>
+          </nav>
         </div>
-        <div class="avatar-field">
-          <p id="avatar-label">自分のキャラクター</p>
-          <div id="avatar-choices" role="group" aria-labelledby="avatar-label"></div>
+      </section>
+      <form id="entry" class="entry" aria-labelledby="entry-title">
+        <div class="entry-intro">
+          <h2 id="entry-title">テーブルにつく</h2>
+          <p>オンライン・2〜6人</p>
+        </div>
+        <div class="entry-profile">
+          <label for="nickname">ニックネーム</label>
+          <div class="entry-field">
+            <input id="nickname" required maxlength="16" autocomplete="nickname" placeholder="例 はちわれ">
+            <button id="avatar-open" type="button" data-open="avatar-dialog" aria-label="キャラクターを選ぶ"><img alt="" src="./assets/players/cat.webp" width="34" height="34"></button>
+          </div>
         </div>
         <button class="primary" id="create" type="button">部屋をつくる</button>
         <div class="join">
           <label for="code">招待コード</label>
-          <div>
+          <div class="entry-field">
             <input id="code" maxlength="22" inputmode="numeric" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="4桁の数字">
-            <button id="join">参加する</button>
+            <button id="join" type="submit">参加する</button>
           </div>
         </div>
+        <div id="entry-error" class="entry-error" role="status" hidden>
+          <p id="entry-error-text"></p><button type="button" id="retry-connection">接続をやり直す</button>
+        </div>
       </form>
-      <h2>遊べるゲーム</h2>
-      <div class="games" id="catalog"></div>
+      <section class="library" aria-labelledby="library-title">
+        <div class="section-title"><h2 id="library-title">遊べるゲーム</h2></div>
+        <div class="games" id="catalog"></div>
+      </section>
     </section>
     <section id="room" hidden aria-label="ゲームルーム">
       <div class="room-header">
-        <div><p class="eyebrow">ゲームルーム</p><h1 id="room-title">友達を待っています</h1></div>
-        <div class="actions"><button id="invite">招待リンクをコピー</button><button id="leave">退出</button></div>
+        <div class="room-heading"><p class="room-caption" id="room-caption"></p><h1 id="room-title" tabindex="-1">部屋を開いています</h1></div>
+        <div class="actions"><button id="invite" type="button">招待リンクをコピー</button><button id="leave" type="button" class="quiet">退出</button></div>
       </div>
-      <details class="invite-details"><summary>招待情報を表示</summary><output id="invite-url"></output></details>
-      <div id="short-invite" class="short-invite" hidden>
-        <button id="issue-code" type="button">4桁コードを発行</button>
-        <div id="issued-code" hidden>
-          <div><span>招待コード</span><output id="room-code" aria-live="polite"></output></div>
-          <p>発行から10分間、ロビーで使えます</p>
-          <button id="revoke-code" type="button">コードを無効にする</button>
+      <details class="invite-details">
+        <summary>招待コード・リンク</summary>
+        <div class="invite-sheet">
+          <output id="invite-url"></output>
+          <div id="short-invite" class="short-invite" hidden>
+            <button id="issue-code" type="button">4桁コードを発行</button>
+            <div id="issued-code" hidden>
+              <div><span>招待コード</span><output id="room-code" aria-live="polite"></output></div>
+              <p>発行から10分間、ロビーで使えます</p>
+              <button id="revoke-code" type="button">コードを無効にする</button>
+            </div>
+          </div>
         </div>
-      </div>
-      <div id="game-table" class="game-table" aria-hidden="true" hidden>
-        <canvas></canvas>
-        <div class="table-names"></div>
-        <div class="table-stamps"></div>
-        <p class="table-note"></p>
-        <div class="table-meter" hidden>
-          <canvas width="400" height="168"></canvas>
-          <span></span>
+      </details>
+      <div class="room-layout">
+        <div class="room-main">
+          <div id="room-body"></div>
+          <section id="word-panel" class="panel round" aria-label="NGしりとり" hidden></section>
+          <section id="ranking-panel" class="panel ranking-panel" aria-label="以心伝心ランキング" hidden></section>
         </div>
-        <p class="table-perfect" hidden></p>
+        <aside class="room-side" aria-label="卓と参加メンバー">
+          <div id="game-table" class="game-table" aria-hidden="true" hidden>
+            <canvas></canvas>
+            <div class="table-names"></div>
+            <div class="table-stamps"></div>
+            <p class="table-note"></p>
+            <div class="table-meter" hidden>
+              <canvas width="400" height="168"></canvas>
+              <span></span>
+            </div>
+            <p class="table-perfect" hidden></p>
+            <div class="table-word" hidden></div>
+            <div class="table-word-rule" hidden></div>
+            <div class="table-word-points" hidden></div>
+          </div>
+          <section class="players" aria-labelledby="players-title">
+            <h2 id="players-title">メンバー</h2>
+            <ul id="members" class="members"></ul>
+          </section>
+          <section id="stamp-tools" aria-labelledby="stamp-title" hidden>
+            <h2 id="stamp-title">スタンプ</h2>
+            <div id="stamp-choices" role="group" aria-labelledby="stamp-title"></div>
+            <ul id="stamp-feed" aria-label="届いたスタンプ" aria-live="polite"></ul>
+          </section>
+        </aside>
       </div>
-      <section id="stamp-tools" aria-labelledby="stamp-title" hidden>
-        <h2 id="stamp-title">スタンプ</h2>
-        <div id="stamp-choices" role="group" aria-labelledby="stamp-title"></div>
-        <ul id="stamp-feed" aria-label="届いたスタンプ" aria-live="polite"></ul>
-      </section>
-      <section class="panel players" aria-labelledby="players-title">
-        <h2 id="players-title">メンバー</h2>
-        <ul id="members" class="members"></ul>
-      </section>
-      <div id="room-body"></div>
     </section>
     <p id="notice" class="notice" role="status" hidden></p>
   </main>
-  <script type="module" src="./app.mjs?v=lobby-picks"></script>
+  <dialog id="avatar-dialog" aria-labelledby="avatar-label">
+    <div class="dialog-head"><h2 id="avatar-label">キャラクターを選ぶ</h2><form method="dialog"><button class="quiet">閉じる</button></form></div>
+    <div id="avatar-choices" role="group" aria-labelledby="avatar-label"></div>
+  </dialog>
+  <dialog id="help-dialog" aria-labelledby="help-title">
+    <div class="dialog-head"><h2 id="help-title">遊び方</h2><form method="dialog"><button class="quiet">閉じる</button></form></div>
+    <div id="help-body"></div>
+  </dialog>
+  <dialog id="effects-dialog" aria-labelledby="effects-title">
+    <div class="dialog-head"><h2 id="effects-title">演出設定</h2><form method="dialog"><button class="quiet">閉じる</button></form></div>
+    <fieldset class="effects-options">
+      <legend class="sr-only">端末の演出</legend>
+      <label><span>効果音</span><input type="checkbox" data-effect="audio"></label>
+      <label><span>振動</span><input type="checkbox" data-effect="vibration"></label>
+      <label><span>演出を控えめに</span><input type="checkbox" data-effect="motion"></label>
+    </fieldset>
+  </dialog>
+  <dialog id="leave-dialog" aria-labelledby="leave-title">
+    <form method="dialog">
+      <h2 id="leave-title">部屋から退出しますか？</h2>
+      <p id="leave-impact"></p>
+      <div class="dialog-actions"><button value="cancel" autofocus>キャンセル</button><button value="leave" class="danger">退出する</button></div>
+    </form>
+  </dialog>
+  <script type="module" src="./app.mjs?v=clubhouse"></script>
 </body>
 </html>
