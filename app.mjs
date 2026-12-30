@@ -1,14 +1,16 @@
 import { playEffect, setupEffects } from './effects.mjs?v=clubhouse';
-import { avatarImage, gameArt, gameOrder, openRules, playerRange } from './presentation.mjs?v=clubhouse';
+import { avatarImage, gameArt, gameOrder, openRules, playerRange } from './presentation.mjs?v=baba1';
 import config from './firebase-config.mjs';
+import { newBaba } from './baba-game.mjs?v=baba1';
+import { mountBaba } from './baba-ui.mjs?v=baba1';
 import { newRanking } from './ranking-game.mjs?v=ranking';
 import { defaultRankingSettings, mountRanking, rankingSettingsPanel } from './ranking-ui.mjs?v=clubhouse';
-import { games, hands, meterSeriesScores, preparedHint, preparedHintCount, roundPoints, scoreRound } from './games.mjs?v=clubhouse';
+import { games, hands, meterSeriesScores, preparedHint, preparedHintCount, roundPoints, scoreRound } from './games.mjs?v=baba1';
 import { avatarProfile, cast, createTable } from './table.mjs?v=clubhouse';
 import { createWordRound, newWordGame, secretPath, wordModes, wordPath } from './shiritori.mjs?v=clubhouse';
 
 const $ = id => document.getElementById(id);
-const pageBuild = 'clubhouse';
+const pageBuild = 'baba1';
 const codePattern = /^[0-9a-f]{22}$/;
 const shortCodePattern = /^[0-9]{4}$/;
 const codeDuration = 10 * 60 * 1000;
@@ -28,7 +30,7 @@ let issuingCode = false;
 let online = false, roundStamps = {}, stampPending, nextStampAt = 0, stampTimer, stampFeedKey;
 let table, tableLoading, lastPresentation;
 let wordRound;
-let rankingRound, rankingSetup, membersLoaded = false;
+let rankingRound, rankingSetup, babaRound, membersLoaded = false;
 let rankingSettings = defaultRankingSettings();
 let resumeChecked = false;
 let lobbyPicks = {}, lobbyPickAccess = null, pendingLobbyPick;
@@ -82,6 +84,15 @@ if (!document.querySelector('link[href^="./ranking.css"]')) {
   link.href = './ranking.css?v=clubhouse';
   document.head.append(link);
 }
+const babaPanel = element('section', '', 'panel baba-panel');
+babaPanel.id = 'baba-panel';
+babaPanel.hidden = true;
+babaPanel.setAttribute('aria-label', 'ババ抜き');
+$('room-body').after(babaPanel);
+const babaStyle = element('link');
+babaStyle.rel = 'stylesheet';
+babaStyle.href = './baba.css?v=baba1';
+document.head.append(babaStyle);
 setupEffects();
 
 function button(label, action, primary = false) {
@@ -157,7 +168,7 @@ function catalog(lobby = false) {
           actions.append(choice);
         }
       } else {
-        const start = button('始める', key === 'ranking' ? chooseRanking : () => startRound(key), true);
+        const start = button('始める', key === 'ranking' ? chooseRanking : key === 'baba' ? () => startBaba() : () => startRound(key), true);
         start.setAttribute('aria-label', `${game.title}を始める`);
         start.disabled = busy || playerCount < 2;
         actions.append(start);
@@ -177,6 +188,7 @@ const metaPath = () => `partyRooms/${roomId}`;
 const memberPath = () => `partySeats/${roomId}`;
 const lobbyPickPath = () => `partyPicks/${roomId}`;
 const signalPath = round => `partySignals/${roomId}/${round.id}`;
+const babaPath = round => `partyBaba/${roomId}/${round.id}`;
 const rankingPath = round => `partyRanking/${roomId}/${round.id}`;
 const ballotPath = round => `partyBallots/${roomId}/${round.id}`;
 const ref = path => api.ref(db, path);
@@ -190,7 +202,7 @@ function totals() {
       if (points) scores[id] = (scores[id] ?? 0) + points;
     }
   }
-  for (const [id, points] of Object.entries(wordRound?.points() ?? rankingRound?.points() ?? {})) {
+  for (const [id, points] of Object.entries(wordRound?.points() ?? rankingRound?.points() ?? babaRound?.points() ?? {})) {
     if (points) scores[id] = (scores[id] ?? 0) + points;
   }
   return scores;
@@ -487,9 +499,31 @@ function watchRound(round) {
   rankingRound?.close();
   rankingRound = undefined;
   rankingPanel.hidden = round?.game !== 'ranking';
+  babaRound?.close();
+  babaRound = undefined;
+  babaPanel.hidden = round?.game !== 'baba';
   if (round) rankingSetup = undefined;
   if (!round) return;
   const id = roomId;
+  if (round.game === 'baba') {
+    if (!Object.hasOwn(round.roster, uid)) {
+      babaPanel.textContent = 'この試合は観戦中です。';
+      return;
+    }
+    babaRound = mountBaba({
+      panel: babaPanel, names: round.roster, uid, path: babaPath(round),
+      subscribe: (path, change, error) => api.onValue(ref(path), snapshot => change(snapshot.val()), error),
+      write, transact: (path, change) => api.runTransaction(ref(path), change, { applyLocally: false }),
+      isHost: host, online: () => online,
+      missing: () => membersLoaded && Object.keys(round.roster).some(id => !people().some(player => player.uid === id)),
+      avatarFor: id => avatarImage(avatarProfile(people().find(player => player.uid === id)?.avatar)[1]),
+      lobby: goLobby, replay: startBaba,
+      changed: result => {
+        if ($('room-caption')) $('room-caption').textContent = result ? '結果発表' : '対戦中';
+      }
+    });
+    return;
+  }
   if (round.game === 'ranking') {
     if (!Object.hasOwn(round.roster, uid)) {
       rankingPanel.textContent = 'この試合は観戦中です。';
@@ -547,6 +581,25 @@ function chooseRanking() {
     rankingSetup = undefined;
     render();
   });
+}
+
+async function startBaba() {
+  if (!host() || !(meta.phase === 'lobby' || babaRound?.atResults())) return;
+  if (!online) throw new Error('接続が戻ってから始めてください。');
+  const roster = Object.fromEntries(people().map(player => [player.uid, player.name]));
+  const round = { id: randomHex(10), game: 'baba', roster };
+  const changes = {
+    [`${metaPath()}/phase`]: 'play',
+    [`${metaPath()}/round`]: round,
+    [`${metaPath()}/scores`]: totals(),
+    [babaPath(round)]: newBaba(Object.keys(roster))
+  };
+  if (meta.round?.game === 'baba') Object.assign(changes, roundDeletes(meta.round));
+  try { await updateAndClearPicks(changes); }
+  catch (error) {
+    if (denied(error)) throw new Error('ババ抜きのFirebaseルールが未反映、または部屋の状態が変わりました。');
+    throw error;
+  }
 }
 
 async function startRanking(settings = rankingSettings) {
@@ -636,6 +689,7 @@ async function clearRound(round) {
 
 function roundDeletes(round) {
   if (round.game === 'ranking') return { [rankingPath(round)]: null };
+  if (round.game === 'baba') return { [babaPath(round)]: null };
   const changes = { [signalPath(round)]: null, [ballotPath(round)]: null };
   if (round.game === 'shiritori') {
     changes[wordPath(roomId, round)] = null;
@@ -650,9 +704,9 @@ async function goLobby() {
   const changes = {
     [`${metaPath()}/phase`]: 'lobby', [`${metaPath()}/round`]: null, [`${metaPath()}/scores`]: totals()
   };
-  if (previousRound?.game === 'ranking') Object.assign(changes, roundDeletes(previousRound));
+  if (['ranking', 'baba'].includes(previousRound?.game)) Object.assign(changes, roundDeletes(previousRound));
   await updateAndClearPicks(changes);
-  if (previousRound && previousRound.game !== 'ranking') await clearRound(previousRound);
+  if (previousRound && !['ranking', 'baba'].includes(previousRound.game)) await clearRound(previousRound);
 }
 
 async function submit(round, value, clue) {
@@ -838,7 +892,7 @@ function render() {
   $('room-title').textContent = games[game]?.title ?? '友達を待っています';
   const scores = totals();
   const players = people();
-  const showingResult = meta.phase === 'result' || wordRound?.view()?.stage === 'result' || rankingRound?.atResults();
+  const showingResult = meta.phase === 'result' || wordRound?.view()?.stage === 'result' || rankingRound?.atResults() || babaRound?.atResults();
   if ($('room-caption')) $('room-caption').textContent = game ? (showingResult ? '結果発表' : '対戦中') : `ロビー · ${players.length} / 6人`;
   const exact = meta.round?.meter && votes ? scoreRound(meta.round, votes).winners : [];
   $('members').replaceChildren(...players.map(player => {
@@ -856,13 +910,17 @@ function render() {
   }));
   renderTable(players);
   renderStamps();
-  $('room').classList.toggle('ranking-room', meta.round?.game === 'ranking');
+  $('room').classList.toggle('ranking-room', ['ranking', 'baba'].includes(meta.round?.game));
   if (rankingSetup && meta.phase === 'lobby') {
     rankingSetup.refresh(busy || !online || players.length < 2);
     if (body.firstChild !== rankingSetup.panel) body.replaceChildren(rankingSetup.panel);
     return;
   }
   body.replaceChildren();
+  if (meta.round?.game === 'baba') {
+    babaRound?.refresh();
+    return;
+  }
   if (meta.round?.game === 'ranking') {
     rankingRound?.refresh();
     return;
@@ -893,7 +951,7 @@ function playerStampSeat() {
 function renderStamps() {
   clearTimeout(stampTimer);
   const tools = $('stamp-tools');
-  const active = Boolean(roomId && meta?.round && meta.round.game !== 'ranking' && (meta.round.game !== 'shiritori' || wordRound?.view()));
+  const active = Boolean(roomId && meta?.round && !['ranking','baba'].includes(meta.round.game) && (meta.round.game !== 'shiritori' || wordRound?.view()));
   tools.hidden = !active;
   if (!active) {
     $('stamp-feed').replaceChildren();
@@ -956,7 +1014,7 @@ async function sendStamp(kind) {
 
 function renderTable(players) {
   const round = meta.round;
-  if (round?.game === 'ranking') {
+  if (['ranking','baba'].includes(round?.game)) {
     table?.update(null);
     return;
   }
@@ -996,6 +1054,9 @@ function showHome() {
   rankingRound?.close();
   rankingRound = rankingSetup = undefined;
   rankingPanel.hidden = true;
+  babaRound?.close();
+  babaRound = undefined;
+  babaPanel.hidden = true;
   $('room').classList.remove('ranking-room');
   $('leave-dialog')?.close();
   lastPresentation = undefined;
@@ -1192,7 +1253,7 @@ async function connect() {
       connectionState(online ? 'online' : 'offline', online ? 'オンライン' : '再接続中');
       renderStamps();
       renderLobbyPicks();
-      if (rankingRound || rankingSetup) render();
+      if (rankingRound || rankingSetup || babaRound) render();
       if (online) void resumeInvitation();
     });
   } catch (error) {
@@ -1202,3 +1263,4 @@ async function connect() {
 }
 
 connect();
+
