@@ -515,7 +515,7 @@
               ".read": "auth != null && root.child('partyRooms').child($room).child('round').child('id').val() === $round && root.child('partyRooms').child($room).child('round').child('game').val() === 'baba' && root.child('partyRooms').child($room).child('phase').val() === 'play' && root.child('partyRooms').child($room).child('round').child('roster').child(auth.uid).exists() && (root.child('partySeats').child($room).child('0').child('uid').val() === auth.uid || root.child('partySeats').child($room).child('1').child('uid').val() === auth.uid || root.child('partySeats').child($room).child('2').child('uid').val() === auth.uid || root.child('partySeats').child($room).child('3').child('uid').val() === auth.uid || root.child('partySeats').child($room).child('4').child('uid').val() === auth.uid || root.child('partySeats').child($room).child('5').child('uid').val() === auth.uid) && auth.uid === $uid",
               ".validate": "newData.hasChildren(['cards','version','drawn'])",
               "cards": {
-                ".validate": "newData.isString() && newData.val().length <= 160 && newData.val().matches(/^([0-9]|[1-4][0-9]|5[0-2])(,([0-9]|[1-4][0-9]|5[0-2]))*$|^$/)"
+                ".validate": "newData.isString() && newData.val().length <= 160 && (newData.val() === '' || newData.val().matches(/^([0-9]|[1-4][0-9]|5[0-2])(,([0-9]|[1-4][0-9]|5[0-2]))*$/))"
               },
               "version": {
                 ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 1000000"
