@@ -17,6 +17,10 @@ export const games = {
     title: 'NGしりとり',
     description: '秘密の2文字を仕掛けて、言葉をつなぐ。'
   },
+  baba: {
+    title: 'ババ抜き',
+    description: '最後までジョーカーを持っていたら負け！'
+  },
   ranking: {
     title: '以心伝心ランキング',
     description: 'あの人なら何を選ぶ？ 秘密のベスト3を当てよう。'
@@ -104,3 +108,4 @@ export function scoreRound(round, votes) {
   const success = Math.abs(estimate - target) <= 1;
   return { winners: success ? ids : [], summary: `正解は ${target}。みんなの予想の中央値は ${estimate}。 ${success ? 'チーム成功！ 全員に１点' : 'あと一歩！'}` };
 }
+
